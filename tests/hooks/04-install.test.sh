@@ -408,4 +408,58 @@ plan --hooks "$ALL" --settings .claude/settings.json; apply --hooks "$ALL" --set
 sed 's/^# hooks-pack: [0-9]*$/# hooks-pack: 999/' .claude/hooks/commit-check.sh > "$T_TMP/c" && cat "$T_TMP/c" > .claude/hooks/commit-check.sh
 run bash .claude/hooks/hooks-check.sh
 expect 1 'FAIL version-mismatch' "a script from another pack version → FAIL"
+
+# --- hooks-check: CRLF and the JSON parser (Windows first installs) ------------------------------------------------------------
+# A CRLF configuration still reads: hooks-check names the files and the repair, as a WARN that does not fail the check.
+fixture check-crlf-config
+plan --hooks "$ALL" --settings .claude/settings.json --mode warn; apply --hooks "$ALL" --settings .claude/settings.json --mode warn
+mkdir -p .claude/skills/demo && printf 'BASE_BRANCH=main\nX=1\n' > "$T_TMP/demo.env"
+t_crlf "$T_TMP/demo.env" .claude/skills/demo/demo.env
+cp .claude/hooks/hooks.env "$T_TMP/hc.env"; t_crlf "$T_TMP/hc.env" .claude/hooks/hooks.env
+run bash .claude/hooks/hooks-check.sh
+expect 0 'PASS verified hooks=3' "CRLF hooks.env and a CRLF skill .env, warn mode → hooks-check still passes"
+expect_out '^WARN: crlf: 2 file\(s\) .*\.claude/hooks/hooks\.env' "…with a WARN naming the CRLF hooks.env"
+expect_out '^WARN: crlf: .*\.claude/skills/demo/demo\.env' "…and the CRLF skill .env"
+expect_out '^WARN: crlf: .*git ls-files \.claude \| git -c core\.autocrlf=false checkout-index -f --stdin' "…with the one-line repair"
+expect_out "^WARN: crlf: .*'\.claude/\*\* text eol=lf'" "…and the .gitattributes line that keeps it fixed"
+refute_out '^FAIL' "…and no FAIL line"
+cat "$T_TMP/hc.env" > .claude/hooks/hooks.env; rm -rf .claude/skills/demo
+run bash .claude/hooks/hooks-check.sh
+expect_out '^ok: line ends: no CRLF' "LF everywhere → line ends ok"
+# No jq and no python3 that runs (the Microsoft Store stub): a WARN with the winget line and the PATH fix, never a FAIL.
+mkdir -p "$T_TMP/stubpy4" && printf '#!/bin/sh\necho "Python was not found" >&2\nexit 49\n' > "$T_TMP/stubpy4/python3" && chmod +x "$T_TMP/stubpy4/python3"
+run env PATH="$T_TMP/stubpy4:$(t_path_without jq python3)" bash .claude/hooks/hooks-check.sh
+expect 0 'PASS verified hooks=3' "no jq and a python3 that does not run, warn mode → hooks-check still passes"
+expect_out '^WARN: no JSON parser' "…with a WARN that there is no JSON parser"
+expect_out '^WARN: no JSON parser.*winget install jqlang\.jq' "…naming the winget line"
+expect_out '^WARN: no JSON parser.*open a NEW terminal.*%LOCALAPPDATA%.Microsoft.WinGet.Links to PATH' "…and the new-terminal and PATH fix"
+expect_out '^NOTE: guard allows an unlisted file, with its no-parser warning' "…and the unlisted-file probe accepts the guard's no-parser warning"
+run bash .claude/hooks/hooks-check.sh
+expect_out '^ok: JSON parser: jq' "with jq → parser ok"
+# The whole pack checked out with CRLF (hooks-check.sh and hook-lib.sh included): hooks-check still says so and how to
+# repair it, instead of failing on its own first line.
+fixture check-crlf-scripts
+plan --hooks "$ALL" --settings .claude/settings.json --mode warn; apply --hooks "$ALL" --settings .claude/settings.json --mode warn
+for f in .claude/hooks/*; do cp "$f" "$T_TMP/lf.$(basename "$f")"; t_crlf "$T_TMP/lf.$(basename "$f")" "$f"; done
+run bash .claude/hooks/hooks-check.sh
+expect 1 'FAIL crlf-scripts' "every pack file CRLF → FAIL crlf-scripts (the hooks cannot run)"
+expect_out '^WARN: crlf: the hooks pack.s scripts .* have CRLF line ends' "…with a WARN that says why"
+expect_out '^WARN: crlf: .*checkout-index -f --stdin' "…and the repair"
+# The repair command restores LF from the index (the pack is committed LF).
+fixture check-crlf-repair
+plan --hooks "$ALL" --settings .claude/settings.json --mode warn; apply --hooks "$ALL" --settings .claude/settings.json --mode warn
+git add -A && git commit -qm pack || exit 2
+for f in .claude/hooks/*.sh; do cp "$f" "$T_TMP/lf2"; t_crlf "$T_TMP/lf2" "$f"; done
+run bash -c 'git ls-files .claude | git -c core.autocrlf=false checkout-index -f --stdin'
+check "the repair command leaves no CR under .claude/hooks" sh -c '! grep -rqU "$(printf "\r")" .claude/hooks'
+run bash .claude/hooks/hooks-check.sh
+expect 0 'PASS verified hooks=3' "…and hooks-check passes after it"
+# The .gitattributes lines the onboarding adds keep core.autocrlf=true from checking the pack out with CRLF at all
+# (the control clone, made before they are committed, shows the tester's checkout).
+rm -rf "$T_TMP/autocrlf-ctl"; git -c core.autocrlf=true clone -q . "$T_TMP/autocrlf-ctl" || exit 2
+check "control: an autocrlf=true clone without the lines has CRLF under .claude/hooks" sh -c 'grep -rqU "$(printf "\r")" "$1/.claude/hooks"' _ "$T_TMP/autocrlf-ctl"
+printf '*.sh text eol=lf\n.claude/** text eol=lf\n' >> .gitattributes
+git add .gitattributes && git commit -qm attrs || exit 2
+rm -rf "$T_TMP/autocrlf-clone"; git -c core.autocrlf=true clone -q . "$T_TMP/autocrlf-clone" || exit 2
+check "an autocrlf=true clone of a tree with the two .gitattributes lines: no CR under .claude/" sh -c '! grep -rIqU "$(printf "\r")" "$1/.claude"' _ "$T_TMP/autocrlf-clone"
 t_done

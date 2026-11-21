@@ -643,10 +643,11 @@ ship_untracked_relevant() {
 }
 
 # ship_issues — every issue this branch targets (the started issues), numerically sorted, space-separated, one line (empty
-#   when none). ONE derivation, as the reference implementation has it: the worktree skill's per-worktree file
+#   when none). ONE derivation: the worktree skill's per-worktree file
 #   `worktree-issues` (git dir; exactly `n1-n2-…`: positive integers, no leading zeros, single dashes — anything else,
-#   a CR or an empty file included, is refused, never guessed at) PLUS the branch's leading decimal digits (the whole
-#   branch name: `18201-foo` → 18201, `12` → 12; `feat/7-x` names none; the name is never parsed for further numbers);
+#   a CR inside the line or an empty file included, is refused, never guessed at; trailing CRs, which a Windows
+#   editor writes and Git Bash's command substitution already drops, are stripped so both platforms agree) PLUS the branch's leading decimal digits (the whole
+#   branch name: `412-foo` → 412, `12` → 12; `feat/7-x` names none; the name is never parsed for further numbers);
 #   plus ISSUE_MARKER_FILE (numbers separated by whitespace, commas or dashes).
 # Returns 0, or 3 when a source exists but cannot be read or is malformed, or the branch cannot be read.
 ship_issues() {
@@ -656,6 +657,7 @@ ship_issues() {
   if [ -e "$wt" ] || [ -L "$wt" ]; then
     [ -f "$wt" ] && [ -r "$wt" ] || return 3
     all=$(cat "$wt") || return 3
+    while :; do case "$all" in *$'\r') all=${all%$'\r'} ;; *) break ;; esac; done
     case "$all" in ''|*[!0-9-]*|-*|*-|*--*|0*|*-0*) return 3 ;; esac
     all=$(printf '%s' "$all" | tr '-' ' ')
   fi

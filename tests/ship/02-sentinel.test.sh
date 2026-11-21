@@ -157,6 +157,11 @@ expect 2 'FAIL no-user-confirmation' "an attestation without the user's words is
 check "and nothing was written" test ! -e "$ST/manual-review"
 run bash "$B/ship-sentinel.sh" --contract=2 attest review --note "x" --user "   "
 expect 2 'FAIL no-user-confirmation' "blank user words are refused too"
+run bash "$B/ship-sentinel.sh" --contract=2 attest review --note "x" --user
+expect 2 'FAIL no-user-confirmation' "--user with no words: refused, never a hang"
+run bash "$B/ship-sentinel.sh" --contract=2 attest review --note
+expect 2 'FAIL usage' "--note with no text: usage"
+check "still nothing written" test ! -e "$ST/manual-review"
 printf '%s\n%s\n%s\n' "$(fp)" "$(date +%s)" "agent wrote this" > "$ST/manual-review"
 run bash "$B/ship-sentinel.sh" --contract=2 verify review
 expect 1 'FAIL review-invalid' "a hand-written 3-line attestation (no user line) is not valid"

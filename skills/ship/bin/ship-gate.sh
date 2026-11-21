@@ -43,16 +43,20 @@ VERB="${1:-}"; [ -n "$VERB" ] && shift
 PR=""; CHECK_ONLY=0; PROT=""; HAS_PROT=0; FLAGS=""; BODYFILE=""
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --pr) PR="${2:-}"; shift 2 ;;
+    # A value flag given last would make `shift 2` fail without shifting and loop forever: exit 2 instead.
+    --pr) [ "$#" -ge 2 ] || ship_die 2 usage "--pr needs a PR number"
+          case "$2" in ''|*[!0-9]*) ship_die 2 usage "--pr needs a PR number (got '$2')" ;; esac
+          PR="$2"; shift 2 ;;
     --check-only) CHECK_ONLY=1; shift ;;
-    --protected) PROT="${2:-}"; HAS_PROT=1; shift 2 ;;
-    --file) BODYFILE="${2:-}"; shift 2 ;;
+    --protected) [ "$#" -ge 2 ] || ship_die 2 usage "--protected needs the PROTECTED_BRANCHES ERE"; PROT="$2"; HAS_PROT=1; shift 2 ;;
+    --file) [ "$#" -ge 2 ] || ship_die 2 usage "--file needs the PR body file"; BODYFILE="$2"; shift 2 ;;
     --) shift; FLAGS="$*"; break ;;
     *) ship_die 2 usage "unknown argument $1" ;;
   esac
 done
 halt() { echo "GATE: HALT $2"; ship_result ship-gate FAIL "$1"; exit 1; }
-CLOSE_RE='(^|[^[:alnum:]_])(close[sd]?|fix(e[sd])?|resolve[sd]?)[[:space:]]*:?[[:space:]]*#[0-9]+'
+# Every reference spelling the host resolves to an issue: #N, GH-N, owner/repo#N and the full issue URL.
+CLOSE_RE='(^|[^[:alnum:]_])(close[sd]?|fix(e[sd])?|resolve[sd]?)[[:space:]]*:?[[:space:]]*(#|GH-|[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#|https?://[^[:space:]]*/issues/)[0-9]+'
 
 pr_json() { gh pr view "$PR" --json "$1" 2>>"$SHIP_LOG"; }
 need_pr() { case "$PR" in ''|*[!0-9]*) PR=$(sed -n 1p "$SHIP_STATE/ship-pr-number" 2>/dev/null | tr -d '[:space:]') ;; esac
@@ -84,8 +88,8 @@ flip_checks() {
   [ "$MG" != CONFLICTING ] || halt conflicting "PR $PR is CONFLICTING: resolve (G5b)"
 }
 
-# closeout_check <body-file> — every started issue should be closed by the body. A WARNING, never a refusal (a deliberate
-# deviation from the reference, where it blocks: customers may run their issue flow differently). An issue a line-start
+# closeout_check <body-file> — every started issue should be closed by the body. A WARNING, never a refusal (teams may
+# close issues another way; a closing keyword in a commit message or the title still refuses). An issue a line-start
 # `⚠️ ADDITIONAL PR REQUIRED` banner names after `owns`, backed by the reviewed plan's `## PRs` Owns column, is silent; a
 # banner no plan backs warns `banner-not-in-plan`. An unreadable input is still exit 3 (never "nothing to warn about").
 closeout_check() {
@@ -177,7 +181,7 @@ case "$VERB" in
       ship_step_mark enqueued >/dev/null 2>&1 || true; ship_fixloop_log enqueued "pr=$PR"
       echo "GATE: PR $PR enqueued ($QL read back)"; ship_result ship-gate PASS enqueued; exit 0
     fi
-    case " $FLAGS " in *" --admin "*) ship_die 2 admin-refused "--admin bypasses branch protection: only on the user's instruction for this instance, run by hand" ;; esac
+    case " $FLAGS " in *" --admin "*|*" --admin="*) ship_die 2 admin-refused "--admin bypasses branch protection: only on the user's instruction for this instance, run by hand" ;; esac
     # shellcheck disable=SC2086  # MERGE_FLAGS is a word list by design
     gh pr merge "$PR" $FLAGS >>"$SHIP_LOG" 2>&1 || { tail -5 "$SHIP_LOG"; ship_die 3 merge-failed "gh pr merge $PR failed"; }
     ship_step_mark enqueued >/dev/null 2>&1 || true; ship_fixloop_log merge-requested "pr=$PR"

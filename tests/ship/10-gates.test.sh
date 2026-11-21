@@ -19,6 +19,14 @@ mkdir -p tests/api && echo t > tests/api/r.test.ts
 sen test-guard -- 'tests/**' '**/*.test.ts'
 expect 0 'PASS test-guard ' "an UNTRACKED new test file satisfies it (nothing is committed at Step 1c)"
 rm -rf tests
+echo t > r.test.ts
+sen test-guard -- '**/*.test.ts'
+expect 0 'PASS test-guard ' "a top-level test file matches **/*.test.ts (glob magic, as checkpoint's guard reads it)"
+rm -f r.test.ts
+echo t > r.test.ts.bak
+sen test-guard -- '**/*.test.ts'
+expect 1 'FAIL critical-without-tests' "and a name the glob does not match is still no test"
+rm -f r.test.ts.bak
 mv .claude/critical-paths.txt "$FIX/cp.bak"
 sen test-guard -- 'tests/**'
 expect 3 'FAIL test-guard-unreadable' "an unreadable globs file is exit 3, never 'nothing critical changed'"
@@ -135,6 +143,14 @@ rm -f "$ST/ship-no-merge"
 mkpr false "Closes #8 now" "Closes #8"
 gate enqueue --pr 5 -- --squash
 expect 1 'FAIL title-closing-keyword' "a closing keyword in the live title refuses the enqueue"
+for ref in 'Fixes acme/app#8' 'Resolves https://github.com/acme/app/issues/8' 'Closes GH-8' 'fixed: #8'; do
+  mkpr false "Ship it ($ref)" "Closes #8"
+  gate enqueue --pr 5 -- --squash
+  expect 1 'FAIL title-closing-keyword' "every spelling the host resolves refuses too: $ref"
+done
+mkpr false "Ship it (Refs acme/app#8, see https://github.com/acme/app/issues/8)" "Closes #8"
+gate enqueue --pr 5 -- --squash
+expect 0 'PASS merge-requested' "a reference with no closing keyword is not a close"
 # A started issue with no closing line WARNS and the enqueue proceeds (user decision: customers may run their issue flow
 # differently); a closing keyword in a commit message still refuses (it closes the issue past every gate).
 mkpr false "Ship it (Refs #8)" "Refs #8"
@@ -181,6 +197,21 @@ rm -rf docs/plans
 mkpr false "Ship it (Refs #8)" "Closes #8"
 gate enqueue --pr 5 -- --admin
 expect 2 'FAIL admin-refused' "--admin is refused"
+gate enqueue --pr 5 -- --squash --admin=true
+expect 2 'FAIL admin-refused' "--admin=true is refused too"
+# A value flag given last: exit 2, never a `shift 2` that cannot shift (an endless loop).
+gate flip --pr
+expect 2 'FAIL usage' "flip --pr with no number: usage, not a hang"
+gate flip --pr --check-only
+expect 2 'FAIL usage' "--pr never takes the next flag as its value (that would turn a check into a real flip)"
+gate branch --protected
+expect 2 'FAIL usage' "--protected with no ERE: usage"
+gate body-check --file
+expect 2 'FAIL usage' "--file with no path: usage"
+run bash "$B/ship-watch.sh" --contract=2 ci --pr
+expect 2 'FAIL usage' "ship-watch: a value flag given last is usage"
+run bash "$B/ship-census.sh" --contract=2 --rerun --run
+expect 2 'FAIL usage' "ship-census: a value flag given last is usage"
 gate enqueue --pr 5 -- --squash
 expect 0 'PASS merge-requested' "direct: the merge runs through the gate"
 check "with the merge flags" grep -q '^pr merge 5 --squash' "$GHLOG"

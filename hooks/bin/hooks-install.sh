@@ -43,7 +43,8 @@
 # is saved under the git directory (`git rev-parse --git-path hooks-install`), not in the tree; an existing settings
 # file is written through (a symlink stays a symlink, the file keeps its mode).
 # Blockers: the protected list missing, or spelled in a way the guard would refuse (checked with hook-lib.sh's own
-# loader, so the plan fails where the guard would ask on every call); hooks.env malformed; COMMIT_CHECK_TIMEOUT_SECS
+# loader, so the plan fails where the guard would run degraded: protecting only the settings files, .claude/ and the
+# globs it can read, with a warning on every call); hooks.env malformed; COMMIT_CHECK_TIMEOUT_SECS
 # not a whole number of seconds, 1 or more (base 10), with the commit check ticked.
 # With --settings .claude/settings.local.json and that file not ignored by git, the plan prints the line to add to the
 # repository's info/exclude file (outside the hashed plan). With --settings .claude/settings.json and that file ignored by
@@ -187,14 +188,14 @@ if [ -f "$ENV" ]; then v="$(hk_kv_get "$ENV" PROTECTED_FILES_FILE 2>/dev/null)" 
 case " $TICKED " in *" protected-file-guard "*)
   if [ -f "$LIST" ]; then
     say "  kept       $LIST (the protected list: $(grep -c -v -E '^[[:space:]]*(#|$)' "$LIST") globs)"
-    # Load it the way the guard will (hook-lib.sh from this download): a spelling it rejects makes it ask on every call.
+    # Load it the way the guard will (hook-lib.sh from this download): a spelling it rejects leaves it degraded.
     if [ -f "$ENV" ]; then hk_load_list "$TOP"; lrc=$?
     else   # hooks.env is new: the guard will read it as copied from hooks.env.example
       V="$W/listcheck"; mkdir -p "$V/$HOOKS_DIR_REL" "$V/$(dirname "$LIST")" && cp "$SRC/hooks.env.example" "$V/$HOOKS_ENV_REL" && cp "$LIST" "$V/$LIST" || exit 2
       hk_load_list "$V"; lrc=$?
     fi
-    if [ "$lrc" -eq 2 ]; then say "  BLOCKER    the guard would refuse this list and ask on every call: $HK_ERR"; BLOCK="$BLOCK list-broken"; fi
-  else say "  BLOCKER    $LIST is missing: write the protected list first (one glob per line), or every edit would be asked about"; BLOCK="$BLOCK list-missing"; fi ;;
+    if [ "$lrc" -eq 2 ]; then say "  BLOCKER    the guard would reject this list and run degraded (only the settings files, .claude/ and the globs it can read protected, a warning on every call): $HK_ERR"; BLOCK="$BLOCK list-broken"; fi
+  else say "  BLOCKER    $LIST is missing: write the protected list first (one glob per line), or the guard runs degraded (only the settings files and .claude/ protected, a warning on every call)"; BLOCK="$BLOCK list-missing"; fi ;;
 esac
 case " $TICKED " in *" commit-check "*)
   c=""; [ -f "$ENV" ] && { c="$(hk_kv_get "$ENV" COMMIT_CHECK_CMD 2>/dev/null)" || c=""; }

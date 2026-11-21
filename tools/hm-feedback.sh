@@ -73,7 +73,34 @@ valid_contact() {
 scan() {
   local f="$1" s url rest name
   [ -r "$f" ] || return 3
-  hit() { grep -qiF -- "$2" "$f" && echo "  - $1"; return 0; }
+  # Fixed-string matches fold case with tr, never `grep -iF`: Git for Windows' grep 3.0 aborts on -i with -F in the C
+  # locale, which would read as "no match" and let every check pass. A fixed-string grep that errors fails the scan
+  # (exit 3).
+  local lc gerr=0
+  lc="$(mktemp "${TMPDIR:-/tmp}/hm-feedback.XXXXXX")" || return 3   # mktemp: 0600, like the text it copies
+  tr 'A-Z' 'a-z' < "$f" > "$lc" || { rm -f "$lc"; return 3; }
+  _hasf() { local r; grep -qF -- "$(printf '%s' "$1" | tr 'A-Z' 'a-z')" "$lc"; r=$?; [ "$r" -le 1 ] || gerr=1; return "$r"; }
+  hit() { _hasf "$2" && echo "  - $1"; return 0; }
+  # hitpath <label> <path> — the path as this shell spells it and, under Git Bash or Cygwin, as native Windows programs
+  # write it (C:/Users/x, C:\Users\x) and as Git Bash writes it (/c/Users/x; native git reports C:/…): one line per
+  # label at most.
+  hitpath() {
+    local v forms="$2"
+    case "${OSTYPE:-}" in
+      msys*|cygwin*) if command -v cygpath >/dev/null 2>&1; then
+          forms="$forms
+$(cygpath -u -- "$2" 2>/dev/null)
+$(cygpath -m -- "$2" 2>/dev/null)
+$(cygpath -w -- "$2" 2>/dev/null)"
+        fi ;;
+    esac
+    while IFS= read -r v; do
+      [ -n "$v" ] && _hasf "$v" && { echo "  - $1"; return 0; }
+    done <<EOF_FORMS
+$forms
+EOF_FORMS
+    return 0
+  }
   # A name as a whole word (not inside a longer word or path segment), case-insensitive, when it has 4+ characters.
   # The product's own words are skipped: notes about these instructions need them (a project folder named "skills").
   hitword() {
@@ -86,8 +113,8 @@ scan() {
     grep -qiE -- "(^|[^A-Za-z0-9._-])${e}(\$|[^A-Za-z0-9_-])" "$f" && echo "  - $1"
     return 0
   }
-  [ "${#HOME}" -gt 1 ] && hit "your home folder's path" "$HOME"
-  hit "your project's folder path" "$TOP"
+  [ "${#HOME}" -gt 1 ] && hitpath "your home folder's path" "$HOME"
+  hitpath "your project's folder path" "$TOP"
   hitword "your project's folder name" "$(basename "$TOP")"
   while IFS= read -r url; do
     [ -n "$url" ] || continue
@@ -119,6 +146,8 @@ EOF
   { grep -qiE -- "${k}[\"'][^[:space:]\"']{8,}" "$f" \
     || grep -oiE -- "${k}[^[:space:]\"']{8,}" "$f" | sed -E 's/^[^:=]*[:=][[:space:]]*//' | grep -q '[0-9]'; } \
     && echo "  - a password or key assignment"
+  rm -f "$lc"
+  [ "$gerr" -eq 0 ] || return 3
   return 0
 }
 

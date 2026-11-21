@@ -90,8 +90,9 @@ run_check() {
   [ -f "$env" ] || return 0
   CC_WARN=0; [ "$(hk_mode "$top")" = warn ] && CC_WARN=1
   cmd="$(hk_kv_get "$env" COMMIT_CHECK_CMD)"; rc=$?
+  # Only a commit gets here: a malformed hooks.env refuses commits, never the session's other commands.
   case "$rc" in 0|1) ;; *) refuse "Commit refused: $HOOKS_ENV_REL is malformed, so the commit check cannot run: $env" \
-    "Rule: a change passes the repository's check before it is committed. The user fixes $HOOKS_ENV_REL (KEY=value lines and # comments on their own lines)." ;; esac
+    "Rule: a change passes the repository's check before it is committed. The user repairs it in their own terminal at the repository's top: when the files were checked out with CRLF line ends (Git for Windows' core.autocrlf), $HK_REPAIR_CRLF (it overwrites uncommitted changes under .claude/); otherwise fix $HOOKS_ENV_REL by hand (KEY=value lines and # comments on their own lines)." ;; esac
   [ -n "$cmd" ] || return 0
   secs="$(hk_kv_get "$env" COMMIT_CHECK_TIMEOUT_SECS)" || secs=""
   [ -n "$secs" ] || secs=60
@@ -142,8 +143,9 @@ cat > "$IN" || { echo "commit-check: cannot read the hook input" >&2; exit 2; }
 TRIGGER_ERE='(^|[^A-Za-z0-9_.-])git([[:space:]].*)?[[:space:]]commit([[:space:]]|$)'
 CMD="$(hk_field "$IN" tool_input.command)"; RC=$?
 if [ "$RC" -eq 3 ]; then
-  # No JSON parser: the raw input with escaped newlines and tabs turned into spaces.
-  RAW="$(sed -e 's/\\[nt]/ /g' "$IN" | tr '\n\t' '  ')"
+  # No JSON parser: only a command whose raw text runs `git … commit` is judged; every other command is allowed. The
+  # text is the tool_input part of the raw input (never transcript_path or cwd), escaped newlines and tabs as spaces.
+  RAW="$(hk_raw_tool_input "$IN" | sed -e 's/\\[nt]/ /g' | tr '\n\t' '  ')"
   printf '%s\n' "$RAW" | grep -Eq "$TRIGGER_ERE" || exit 0
   if ST="$(hk_toplevel "${CLAUDE_PROJECT_DIR:-$PWD}")" || ST="$(hk_toplevel "$PWD")"; then
     [ "$(hk_mode "$ST")" = warn ] && CC_WARN=1

@@ -56,6 +56,12 @@ t_hook_fixture cc-bad "$CHECK"
 echo 'garbage line' >> .claude/hooks/hooks.env
 C 'git commit -m x'; expect_rc 2 "malformed hooks.env refuses the commit"
 expect_out 'malformed' "the refusal says hooks.env is malformed"
+expect_out 'git ls-files \.claude \| git -c core\.autocrlf=false checkout-index -f --stdin' "…and prints the CRLF repair"
+# A malformed hooks.env refuses only commits: every other Bash call goes ahead, in bypassPermissions too.
+for c in 'ls' 'npm test' 'git status' 'git log --oneline'; do
+  t_hook commit-check "$(t_tool_json_tp Bash command "$c" bypassPermissions)"; expect_decision none "malformed hooks.env, bypassPermissions: '$c' is allowed silently"
+done
+t_hook commit-check "$(t_tool_json_tp Bash command 'git commit -m x' bypassPermissions)"; expect_rc 2 "malformed hooks.env, bypassPermissions: a commit is refused"
 t_hook_fixture cc-badto "$CHECK" COMMIT_CHECK_TIMEOUT_SECS=soon
 C 'git commit -m x'; expect_rc 2 "a non-numeric timeout refuses the commit"
 t_hook_fixture cc-zero-lead "$CHECK" COMMIT_CHECK_TIMEOUT_SECS=08
@@ -236,6 +242,17 @@ T_STDIN="$(t_tool_json Bash command "git -C $SECOND commit -m x")"; run env PATH
 expect_rc 2 "no parser: a commit naming another directory is refused (asks for a parser)"
 T_STDIN="$(t_tool_json Bash command 'git status')"; run env PATH="$NONE" CLAUDE_PROJECT_DIR="$MAIN" bash "$HD/commit-check.sh"
 expect_rc 0 "no parser: not a commit → allowed"
+# Only a command whose raw text runs `git … commit` is judged; the fields before tool_input are never read as the
+# command (a transcript or cwd path holding "git commit" does not make every call a commit). The check fails throughout,
+# so a call wrongly judged as a commit is refused.
+: > "$FAILF"
+T_STDIN="$(t_tool_json_tp Bash command 'npm test' bypassPermissions | sed 's#^{#{"x_dir":"/srv/a git commit x",#')"; run env PATH="$NONE" CLAUDE_PROJECT_DIR="$MAIN" bash "$HD/commit-check.sh"
+expect_decision none "no parser, bypassPermissions: a non-commit Bash call is allowed silently, whatever the fields before tool_input say"
+T_STDIN="$(t_tool_json_tp Bash command 'echo commit; git log' bypassPermissions)"; run env PATH="$NONE" CLAUDE_PROJECT_DIR="$MAIN" bash "$HD/commit-check.sh"
+expect_decision none "no parser: a command with commit but no git … commit is allowed"
+T_STDIN="$(t_tool_json_tp Bash command 'git commit -m x' bypassPermissions)"; run env PATH="$NONE" CLAUDE_PROJECT_DIR="$MAIN" bash "$HD/commit-check.sh"
+expect_rc 2 "no parser, bypassPermissions: a git commit is still judged (a failing check refuses it)"
+rm -f "$FAILF"
 # A python3 that is on PATH but does not run (Windows' Microsoft Store alias exits 49) is no parser: never exit 2 for
 # every Bash call.
 mkdir -p "$T_TMP/stubpy" && printf '#!/bin/sh\necho "Python was not found" >&2\nexit 49\n' > "$T_TMP/stubpy/python3" && chmod +x "$T_TMP/stubpy/python3"

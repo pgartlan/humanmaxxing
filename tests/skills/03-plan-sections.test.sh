@@ -125,8 +125,9 @@ run bash "$C" "$P" --bug
 expect_out '^check-plan-sections: UNFILLED' "a template placeholder is refused"
 
 # No tracker: a task in words, no ticket number anywhere.
+# (awk drops the Recurrence verdict section: BSD sed rejects a block whose last command has no `;` before `}`)
 good_plan | sed -e 's/^# #42 — /# /' -e 's/^- Closes #42$/- Done at merge: the export keeps the last row/' \
-  -e '/^## Recurrence verdict$/,/^## Risks/{/^## Risks/!d}' > "$P"
+  | awk '/^## Recurrence verdict$/ { skip = 1 } /^## Risks/ { skip = 0 } !skip' > "$P"
 run bash "$C" "$P" --bug --no-tracker
 expect 0 'PASS' "--no-tracker: a task-in-words plan passes"
 run bash "$C" "$P" --bug

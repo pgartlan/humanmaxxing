@@ -114,6 +114,14 @@ echo ok > "$T_TMP/mode"; rm -f "$T_TMP/body"
 jq --arg h "$HOME" '.notes = "see \($h)"' "$PL" > "$T_TMP/hand.json"
 run bash "$F" send --approved "$(git hash-object "$T_TMP/hand.json")" "$T_TMP/hand.json"
 expect_rc 4 "send runs the checks itself"; check "and nothing was sent" test ! -e "$T_TMP/body"
+# Windows: the home folder as a native program writes it (C:\Users\x, JSON-escaped in the payload) is caught too.
+if t_is_windows && command -v cygpath >/dev/null 2>&1; then
+  jq --arg h "$(cygpath -w "$HOME")" '.notes = "see \($h)"' "$PL" > "$T_TMP/hand.json"
+  run bash "$F" send --approved "$(git hash-object "$T_TMP/hand.json")" "$T_TMP/hand.json"
+  expect_rc 4 "a Windows-spelled home folder is refused too"; check "and nothing was sent (Windows spelling)" test ! -e "$T_TMP/body"
+else
+  t_skip "a Windows-spelled home folder: only Git Bash or Cygwin have cygpath"
+fi
 
 # The comment is checked too; the contact is not.
 printf 'see %s\n' "$HOME" > "$T_TMP/c2.md"

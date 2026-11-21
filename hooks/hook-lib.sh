@@ -25,6 +25,8 @@
 #                                      hooks.env (else on <dir>'s last component); HOOKS_CASE_FOLD=0|1 overrides
 #   hk_json_escape                     stdin → JSON string body (no quotes); control characters dropped
 #   hk_lower                           stdin → lower case (ASCII)
+#   hk_load_fallback <top>             after a broken configuration: the globs the guard can still be sure of
+#   hk_raw_tool_input <json-file>      without a parser: the tool_input part of the raw input, backslashes as /
 
 HOOKS_PACK_VERSION=1
 HOOKS_ENV_REL=.claude/hooks/hooks.env
@@ -259,6 +261,44 @@ EOF_GLOBS
   return 0
 }
 
+# The one-line repairs every hook and hooks-check print. CRLF: Git for Windows' core.autocrlf=true checked the pack out
+# with CR line ends (a repository whose .gitattributes says `.claude/** text eol=lf` never gets them); this rewrites
+# every tracked file under .claude/ from the index with LF, and overwrites uncommitted changes there.
+HK_REPAIR_CRLF='git ls-files .claude | git -c core.autocrlf=false checkout-index -f --stdin'
+HK_REPAIR_PARSER='install jq (Windows: winget install jqlang.jq, then open a NEW terminal, confirm jq --version, and start Claude Code from that terminal; if jq --version still fails, add %LOCALAPPDATA%\Microsoft\WinGet\Links to PATH. Elsewhere: brew install jq, apt install jq or the system package manager)'
+
+# hk_load_fallback <top> — after hk_load_list failed (HK_ERR set): what the guard can still be sure is protected. Sets
+# HK_GLOBS, HK_ERES, HK_TOKENS and HK_LIST_REL like hk_load_list: the settings files, everything under .claude/ (the
+# hooks folder and the default list included), and every glob it can still read and honour from the protected list:
+# the one hooks.env names (its PROTECTED_FILES_FILE line, read on its own) or the default, from the working tree, else
+# from HEAD. Never fails: a list it cannot read leaves the built-ins.
+hk_load_fallback() {
+  local top="$1" rel="" l g tok globs
+  rel="$(LC_ALL=C sed -n 's/^PROTECTED_FILES_FILE=\([^[:space:]]*\)[[:space:]]*$/\1/p' "$top/$HOOKS_ENV_REL" 2>/dev/null | tail -1)"
+  case "$rel" in ''|/*|*..*) rel="$HOOKS_LIST_DEFAULT" ;; esac
+  l="$(cat "$top/$rel" 2>/dev/null)" || l=""
+  [ -n "$l" ] || l="$(git -C "$top" show "HEAD:$rel" 2>/dev/null)" || l=""
+  HK_LIST_REL="$rel"
+  globs="$(printf '%s\n' $HOOKS_BUILTIN_SETTINGS ".claude/**"; printf '%s\n' "$l" | grep -v -E '^[[:space:]]*(#|$)' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+  HK_GLOBS=""; HK_TOKENS=""
+  while IFS= read -r g; do
+    [ -n "$g" ] || continue
+    hk_glob_bad "$g" && continue
+    tok="$(hk_glob_token "$g")"
+    [ -n "$tok" ] || continue
+    HK_GLOBS="$HK_GLOBS$g
+"
+    HK_TOKENS="$HK_TOKENS$tok
+"
+  done <<EOF_FB
+$globs
+EOF_FB
+  HK_GLOBS="${HK_GLOBS%
+}"
+  HK_ERES="$(printf '%s\n' "$HK_GLOBS" | hk_globs_to_ere)"
+  return 0
+}
+
 # hk_match <relpath> <fold 0|1> — prints the first glob of HK_GLOBS that matches (0), or nothing (1).
 hk_match() {
   local p="$1" fold="$2" n=0 e g
@@ -287,4 +327,17 @@ hk_stdin_file() {
 # and an escaped occurrence inside a JSON string cannot match the unescaped quotes this pattern needs).
 hk_raw_mode() {
   LC_ALL=C sed -n 's/.*"permission_mode"[[:space:]]*:[[:space:]]*"\([A-Za-z]*\)".*/\1/p' "$1" | head -1
+}
+
+# hk_raw_tool_input <json-file> — without a parser: the text from the "tool_input" key on, one line, with each
+# JSON-escaped backslash turned into / (a Windows path C:\\repo\\.claude\\x reads as C:/repo/.claude/x). The session
+# fields (transcript_path under ~/.claude/projects, agent_transcript_path, cwd) are removed wherever they sit, so they
+# never count as the call naming .claude/, whatever the key order. An escaped "tool_input" or key name inside a string
+# cannot match the unescaped quotes these patterns need. No tool_input key: the whole input minus those fields.
+hk_raw_tool_input() {
+  local one out
+  one="$(tr '\n\r' '  ' < "$1" | LC_ALL=C sed -E 's/"(transcript_path|agent_transcript_path|cwd)"[[:space:]]*:[[:space:]]*"([^"\\]|\\.)*"//g')"
+  out="$(printf '%s\n' "$one" | LC_ALL=C sed -n 's/.*"tool_input"[[:space:]]*:/"tool_input":/p')"
+  [ -n "$out" ] || out="$one"
+  printf '%s\n' "$out" | LC_ALL=C sed 's#\\\\#/#g'
 }

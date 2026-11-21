@@ -13,6 +13,12 @@ mkwt() { git worktree add -q --no-track -b "$1" "$FIX/$(folder_of "$1")" origin/
 wtcommit() { local d; d="$FIX/$(folder_of "$1")"; echo "$2" > "$d/$2"; git -C "$d" add "$2" && git -C "$d" commit -qm "c $2" || exit 2; }
 wtpush() { git -C "$FIX/$(folder_of "$1")" push -q origin "$1" || exit 2; }
 branch_exists() { git rev-parse -q --verify "refs/heads/$1" >/dev/null; }
+# Under Git for Windows' bash or Cygwin the in-use check cannot see native Windows processes (worktree-lib.sh,
+# wt_live_cwds exit 4): every check carries an in-use-unknown finding, and a remove goes through only once the user has
+# answered it, which is --confirmed. ANS is that answer there (empty elsewhere); CLEAN_RC and CLEAN_RE are what `check`
+# reports for an otherwise clean worktree.
+ANS=""; CLEAN_RC=0; CLEAN_RE="$RM PASS clean"
+if t_is_windows; then ANS=--confirmed; CLEAN_RC=5; CLEAN_RE="$(fl 0 0 0 0)( [a-z-]+=[^ ]*)* in-use-unknown=1"; fi
 # squash the branch's content onto the remote base from the second clone (a different commit with the same change)
 squash_onto_main() {
   [ -d "$FIX/other" ] || git clone -q "$ORIGIN" "$FIX/other" || exit 2
@@ -106,14 +112,14 @@ check "nothing was removed by any of these" test -e "$FIX/feat-c/.git"
 
 # --- clean, merged ---------------------------------------------------------------------------------------------------------------
 rm_ check feat/c
-expect 0 "$RM PASS clean" "a branch at the base tip is clean"
-rm_ remove feat/c
+expect "$CLEAN_RC" "$CLEAN_RE" "a branch at the base tip is clean"
+rm_ remove feat/c ${ANS:+"$ANS"}
 expect 0 "$(removed 0)" "remove without --delete-branch"
 check "the folder is gone" test ! -e "$FIX/feat-c"
 check "git no longer lists it" test -z "$(git worktree list --porcelain | grep 'feat/c')"
 check "the branch stays without --delete-branch" branch_exists feat/c
 mkwt feat/d
-rm_ remove feat/d --delete-branch
+rm_ remove feat/d --delete-branch ${ANS:+"$ANS"}
 expect 0 "$(removed 1)" "remove --delete-branch on a merged branch"
 check "the folder is gone (d)" test ! -e "$FIX/feat-d"
 check "the branch is deleted" test -z "$(git for-each-ref refs/heads/feat/d)"
@@ -133,7 +139,7 @@ t_wt_run_in "$FIX/feat-h/.claude/skills" bash "$PRIMARY/$B/worktree-remove.sh" r
 expect 1 "$RM FAIL is-current" "a subdirectory of the target counts as the target, whatever the flags"
 check "still there after the subdirectory attempt" test -e "$FIX/feat-h/.git"
 mkwt feat/i
-t_wt_run_in "$FIX/feat-i" bash "$PRIMARY/$B/worktree-remove.sh" remove feat/h
+t_wt_run_in "$FIX/feat-i" bash "$PRIMARY/$B/worktree-remove.sh" remove feat/h ${ANS:+"$ANS"}
 expect 0 "$(removed 0)" "run from ANOTHER sibling worktree, removing a clean one"
 check "the target is gone" test ! -e "$FIX/feat-h"
 check "the caller is intact" test -e "$FIX/feat-i/.git"
@@ -208,8 +214,8 @@ wtcommit feat/e e.txt; wtpush feat/e
 ff_main_to feat/e
 stale="$(git rev-parse main)"
 rm_ check feat/e
-expect 0 "$RM PASS clean" "merged on the remote: judged against the fetched base, not a stale local one"
-rm_ remove feat/e --delete-branch
+expect "$CLEAN_RC" "$CLEAN_RE" "merged on the remote: judged against the fetched base, not a stale local one"
+rm_ remove feat/e --delete-branch ${ANS:+"$ANS"}
 expect 0 "$(removed 1)" "the branch is deleted even though the local base is stale"
 check "the local base was not needed or moved by remove" test -n "$(git rev-parse main)"
 check "the branch is gone" test -z "$(git for-each-ref refs/heads/feat/e)"
@@ -242,7 +248,7 @@ mkwt feat/st
 echo s >> "$FIX/feat-st/README"; git -C "$FIX/feat-st" stash -q
 check "setup: a stash entry exists" test "$(git stash list | wc -l | tr -d ' ')" = 1
 rm_ check feat/st
-expect 0 "$RM PASS clean" "a stash entry is not a finding"
+expect "$CLEAN_RC" "$CLEAN_RE" "a stash entry is not a finding"
 git stash drop -q
 git worktree remove --force "$FIX/feat-st"
 
@@ -255,11 +261,15 @@ run bash "$B/worktree-create.sh" --config "$CFG" bg1
 expect 0 'WORKTREE-RESULT worktree-create PASS created' "setup: create with a background command"
 # The install is a process sitting in the folder, so the in-use check refuses before the setup-running finding is
 # reached (that finding stays for an install whose process works from elsewhere). No flag gets past it.
-rm_ check bg1
-expect 1 "$RM FAIL in-use" "a running post-create is a process in the folder: refused"
-rm_ remove bg1 --confirmed --discard-uncommitted --delete-branch --discard-commits
-expect 1 "$RM FAIL in-use" "remove refuses while setup runs, whatever the flags"
-check "nothing removed while setup runs" test -e "$FIX/bg1/.git"
+if t_is_windows; then
+  t_skip "a running post-create refused as in use: this shell cannot see processes (in-use is unknown under Git Bash / Cygwin)"
+else
+  rm_ check bg1
+  expect 1 "$RM FAIL in-use" "a running post-create is a process in the folder: refused"
+  rm_ remove bg1 --confirmed --discard-uncommitted --delete-branch --discard-commits
+  expect 1 "$RM FAIL in-use" "remove refuses while setup runs, whatever the flags"
+  check "nothing removed while setup runs" test -e "$FIX/bg1/.git"
+fi
 touch "$FIX/bg1.go"
 # An install whose live process is not in the folder: the setup-running finding is what stops it. Stand-in: a finished
 # install's status file removed and its pid file pointed at a live process that runs elsewhere.
@@ -278,7 +288,7 @@ t_wt_cfg bg2.env POST_CREATE_MODE=background 'POST_CREATE_CMD=true'
 run bash "$B/worktree-create.sh" --config "$CFG" bg2
 t_wt_wait_gitfile "$FIX/bg2" status 80
 rm_ check bg2
-expect 0 "$RM PASS clean" "a finished post-create is not a finding"
+expect "$CLEAN_RC" "$CLEAN_RE" "a finished post-create is not a finding"
 statf="$(t_wt_gitfile "$FIX/bg2" status)"
 pidf="$(t_wt_gitfile "$FIX/bg2" pid)"; [ -n "$pidf" ] || pidf="$(dirname "$statf")/worktree-post-create.pid"
 rm -f "$statf"; sleep 0 & dead=$!; wait "$dead"; echo "$dead" > "$pidf"
@@ -291,8 +301,8 @@ git remote remove origin
 t_wt_cfg nr.env BASE_REMOTE=
 git worktree add -q --no-track -b nr1 "$FIX/nr1" main
 rm_ --config "$CFG" check nr1
-expect 0 "$RM PASS clean" "no remote: a branch at the local base is clean"
-rm_ --config "$CFG" remove nr1 --delete-branch
+expect "$CLEAN_RC" "$CLEAN_RE" "no remote: a branch at the local base is clean"
+rm_ --config "$CFG" remove nr1 --delete-branch ${ANS:+"$ANS"}
 expect 0 "$(removed 1)" "no remote: merged into the local base, so the branch goes"
 git worktree add -q --no-track -b nr2 "$FIX/nr2" main
 echo w > "$FIX/nr2/w.txt"; git -C "$FIX/nr2" add w.txt; git -C "$FIX/nr2" commit -qm w
@@ -377,7 +387,7 @@ expect 1 "$RM FAIL not-found" "a name that is neither a worktree nor a branch is
 rm_ check no/such-branch
 expect 1 "$RM FAIL not-found" "check on such a name is not-found too"
 mkwt feat/mg
-rm_ remove feat/mg
+rm_ remove feat/mg ${ANS:+"$ANS"}
 expect 0 "$RM PASS removed( [a-z-]+=[^ ]*)* branch-deleted=0" "setup: a merged branch's worktree removed, branch left"
 check "setup: the merged branch is still there" branch_exists feat/mg
 rm_ remove feat/mg --delete-branch

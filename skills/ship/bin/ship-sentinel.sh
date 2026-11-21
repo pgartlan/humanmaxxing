@@ -119,8 +119,8 @@ case "$VERB" in
     NOTE=""; USERW=""
     while [ "$#" -gt 0 ]; do
       case "$1" in
-        --note) NOTE="${2:-}"; shift 2 ;;
-        --user) USERW="${2:-}"; shift 2 ;;
+        --note) [ "$#" -ge 2 ] || ship_die 2 usage "attest $KIND: --note needs a value"; NOTE="$2"; shift 2 ;;
+        --user) [ "$#" -ge 2 ] || ship_die 2 no-user-confirmation "attest $KIND: --user needs the user's words"; USERW="$2"; shift 2 ;;
         *) ship_die 2 usage "attest $KIND: unknown argument $1" ;;
       esac
     done
@@ -147,8 +147,11 @@ case "$VERB" in
     MB=$(ship_merge_base) || ship_die 3 merge-base-unresolved "git merge-base HEAD $BASE_REF failed: fetch the base branch"
     # Tracked (committed, staged, unstaged; a deleted test counts as touched) plus untracked-not-ignored: at Step 1c nothing
     # is committed yet, so a new test file is untracked.
-    TT=$(git -c core.quotePath=false diff --name-only --no-renames "$MB" -- "$@") || ship_die 3 diff-unreadable "git diff over the test globs failed"
-    TU=$(git -c core.quotePath=false ls-files --others --exclude-standard -- "$@") || ship_die 3 diff-unreadable "git ls-files over the test globs failed"
+    # Glob magic, as checkpoint's guard reads the same TEST_GLOBS: `**/` also matches zero folders (a top-level
+    # foo.test.ts counts). A pathspec that already carries magic (`:(…)`) is passed as written.
+    TG=(); for g in "$@"; do case "$g" in :*) TG+=("$g") ;; *) TG+=(":(glob)$g") ;; esac; done
+    TT=$(git -c core.quotePath=false diff --name-only --no-renames "$MB" -- "${TG[@]}") || ship_die 3 diff-unreadable "git diff over the test globs failed"
+    TU=$(git -c core.quotePath=false ls-files --others --exclude-standard -- "${TG[@]}") || ship_die 3 diff-unreadable "git ls-files over the test globs failed"
     NT=$(printf '%s\n%s\n' "$TT" "$TU" | grep -c .)
     NC=$(printf '%s\n' "$COUT" | grep -c '^NONEXEMPT ')
     if [ "$NT" -eq 0 ]; then

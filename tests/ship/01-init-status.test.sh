@@ -92,12 +92,12 @@ done
 iss() { run bash "$B/ship-status.sh" --contract=2 issues; }
 t_fixture iss "DEFAULT_MODE=offload" "ISSUE_MARKER_FILE=./.issue-numbers"
 iss; expect 0 '^$' "on main, no marker: no issues, exit 0 before any ship-init"
-# The branch's leading decimal digits of the WHOLE name, the reference derivation (a prefix like feat/ names none; the
+# The branch's leading decimal digits of the WHOLE name (a prefix like feat/ names none; the
 # name is never parsed for a second number).
 git checkout -q -b feat/7-x; iss; expect 0 '^$' "feat/7-x: no leading digits, no issue"
 git checkout -q -b 12; iss; expect 0 '^12$' "a branch that is only a number"
 git checkout -q -b 7-8-x; iss; expect 0 '^7$' "7-8-x: only the leading number (never a second one from the name)"
-git checkout -q -b 18201-forecast-847-x; iss; expect 0 '^18201$' "a later number in the name is never an issue"
+git checkout -q -b 412-login-59-x; iss; expect 0 '^412$' "a later number in the name is never an issue"
 git checkout -q -b 12-x
 echo 3 > .issue-numbers; iss; expect 0 '^3 12$' "the marker file joins, numerically sorted"
 printf '010, 08\n12\n' > .issue-numbers; iss; expect 0 '^8 10 12$' "leading zeros are stripped as text, duplicates once"
@@ -137,7 +137,9 @@ rmdir "$WI"
 : > "$WI"; t_wt_run_in "$WT" bash "$B/ship-status.sh" --contract=2 issues; expect 3 '' "an empty worktree issue list is exit 3, never 'no issues'"
 printf -- '-\n' > "$WI"; t_wt_run_in "$WT" bash "$B/ship-status.sh" --contract=2 issues; expect 3 '' "a worktree issue list of separators only is exit 3"
 printf '7\r9\n' > "$WI"; t_wt_run_in "$WT" bash "$B/ship-status.sh" --contract=2 issues; expect 3 '' "a carriage return inside the line is malformed, never 79"
-printf '7-9-12\r\n' > "$WI"; t_wt_run_in "$WT" bash "$B/ship-status.sh" --contract=2 issues; expect 3 '' "a CRLF line ending is malformed too (refused, never guessed at)"
+printf '7-9-12\r\n' > "$WI"; t_wt_run_in "$WT" bash "$B/ship-status.sh" --contract=2 issues; expect 0 '^7 9 12$' "a CRLF line ending (a Windows editor) is stripped, the same on every platform"
+printf '7-9-12\r\r\n' > "$WI"; t_wt_run_in "$WT" bash "$B/ship-status.sh" --contract=2 issues; expect 0 '^7 9 12$' "trailing CRs only: read the same as Git Bash reads them"
+printf '7-9\r-12\r\n' > "$WI"; t_wt_run_in "$WT" bash "$B/ship-status.sh" --contract=2 issues; expect 3 '' "a CR before the end is still malformed, CRLF ending or not"
 printf '07-9\n' > "$WI"; t_wt_run_in "$WT" bash "$B/ship-status.sh" --contract=2 issues; expect 3 '' "a leading zero is malformed"
 printf '7--9\n' > "$WI"; t_wt_run_in "$WT" bash "$B/ship-status.sh" --contract=2 issues; expect 3 '' "a double dash is malformed"
 printf '7-9-12\n' > "$WI"

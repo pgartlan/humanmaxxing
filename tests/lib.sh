@@ -299,6 +299,19 @@ expect_decision() {
     t_pass "$label"
   else t_fail "$label" "want rc=0 decision=$want" "got  rc=$RC decision=$got"; fi
 }
+# expect_warned <ERE> <label> — allowed with a warning: rc 0, no permissionDecision, and a systemMessage whose line
+# matches <ERE> (the same text is on stderr, which OUT also holds).
+expect_warned() {
+  case "$OUT" in *'"permissionDecision"'*) t_fail "$2" "want allowed with a warning" "got a permissionDecision"; return 0 ;; esac
+  if [ "$RC" = 0 ] && printf '%s\n' "$OUT" | grep '"systemMessage"' | grep -Eq -- "$1"; then t_pass "$2"
+  else t_fail "$2" "want rc=0 and a systemMessage matching /$1/" "got  rc=$RC"; fi
+}
+# t_tool_json_tp <tool> <key> <value> [mode] [cwd] — t_tool_json with the fields Claude Code sends before tool_input:
+# a transcript_path under ~/.claude/projects (the escaped Windows form, C:\\Users\\…\\.claude\\…) so a check of the raw
+# text that does not skip it would see every call naming .claude/.
+t_tool_json_tp() {
+  t_tool_json "$@" | sed 's#^{#{"transcript_path":"C:\\\\Users\\\\u\\\\.claude\\\\projects\\\\p\\\\t.jsonl","x_posix_transcript":"/home/u/.claude/projects/p/t.jsonl",#'
+}
 # ---- what this platform can build (Windows under Git Bash cannot build everything Linux and macOS can) ---------------
 #   t_can_name <name>   0 when a file of that name can be made and git lists it under exactly that name (NTFS forbids
 #                       " \ : * ? < > | and control characters: MSYS swaps them for other characters git then sees)

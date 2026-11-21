@@ -59,6 +59,7 @@ SID="$(hk_field "$IN" session_id)" || SID=""
 [ -n "$SID" ] || quiet "no session id: not nudging"
 case "$SID" in *[!A-Za-z0-9_-]*) quiet "session id has characters outside [A-Za-z0-9_-]: not nudging" ;; esac
 CWD="$(hk_field "$IN" cwd)" || CWD=""
+[ -z "$CWD" ] || CWD="$(hk_posix_path "$CWD")"
 [ -n "$CWD" ] && [ -d "$CWD" ] || CWD="$PWD"
 TOP="$(hk_toplevel "$CWD")" || exit 0
 LTOP="$(git -C "$CWD" rev-parse --show-toplevel 2>/dev/null)" || LTOP="$TOP"
@@ -69,7 +70,7 @@ SS="$TOP/.claude/skills/ship/bin/ship-sentinel.sh"
 [ -r "$SS" ] || exit 0
 
 MD="$(git -C "$TOP" rev-parse --git-path hooks-review-nudge 2>/dev/null)" || quiet "cannot resolve the git directory"
-case "$MD" in /*) ;; *) MD="$TOP/$MD" ;; esac
+case "$MD" in /*|[A-Za-z]:[/\\]*) ;; *) MD="$TOP/$MD" ;; esac
 MARK="$MD/$SID"
 [ -f "$MARK" ] && exit 0
 
@@ -133,6 +134,8 @@ for line in sys.stdin:
 ' 2>/dev/null)"; prc=$? ;;
     esac
     if [ "$prc" -eq 0 ] && [ -n "$PATHS" ] && head -n 50 "$TP" | grep -q '^{'; then
+      # Windows: the transcript records C:\… paths; spell them like TOP (/c/…) so the repository prefix strips.
+      if hk_windows; then LIST="$(printf '%s\n' "$LIST" | while IFS= read -r p; do if [ -n "$p" ]; then hk_posix_path "$p"; else echo; fi; done)"; fi
       N="$(printf '%s\n' "$LIST" | R1="$TOP/" R2="$LTOP/" DOCS="$DOCS" KEEP="$KEEP" awk '
         $0 == "" { next }
         $0 == "\001UNPARSED" { n++; next }

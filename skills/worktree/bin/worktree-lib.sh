@@ -143,7 +143,9 @@ wt_live_cwds() {
   case "$os" in MINGW*|MSYS*|CYGWIN*) echo "this shell ($os) cannot see native Windows processes" >&2; return 4 ;; esac
   if [ "${WORKTREE_TEST_MODE:-}" = "1" ] && [ -n "${WORKTREE_TEST_PROC_ROOT:-}" ]; then proc="$WORKTREE_TEST_PROC_ROOT"; fi
   me=$(id -u) || { echo "cannot read this account's uid" >&2; return 3; }
-  self="${BASHPID:-$(sh -c 'echo $PPID')}"   # this shell's own pid, also inside a $( ) subshell (bash 3.2 has no BASHPID)
+  # this shell's own pid, also inside a $( ) subshell. bash 3.2 has no BASHPID, and its $( ) forks once more before
+  # running a plain `sh -c`, so $PPID would name that short-lived fork: `exec` makes sh replace it.
+  self="${BASHPID:-$(exec sh -c 'echo $PPID')}"
   # Whose processes exist: another person's would be invisible to a non-root scan.
   if [ "$me" -ne 0 ]; then
     if [ "${WORKTREE_TEST_MODE:-}" = "1" ] && [ -n "${WORKTREE_TEST_PS_USERS:-}" ]; then out=$(bash -c "$WORKTREE_TEST_PS_USERS") || out="#failed"

@@ -6,6 +6,59 @@ behind, then merge each one (keep your filled values, `.env` files and generated
 product's changes) and record it again with `tools/hm-lock.sh record`. `getting-started.claude.md`
 ("An installed skill is a copy") has the full procedure.
 
+## 0.1.1
+
+**Windows users: update now.** On Windows, 0.1.0's `tools/hm-feedback.sh` privacy check did not run (Git for
+Windows' `grep` aborts on `-iF`, which read as "no match"), so a feedback message could carry your home folder's
+path. It now folds case itself, also matches the `C:\…`, `C:/…` and `/c/…` spellings of a path, and refuses to send
+when a check cannot run. To merge: take `tools/hm-feedback.sh`.
+
+Also fixed since 0.1.0 (to merge: take `skills/ship/bin/`, `skills/worktree/bin/worktree-lib.sh` and
+`hooks/review-nudge.sh`):
+
+- `ship`: a closing keyword is recognised in every spelling GitHub resolves (`#N`, `GH-N`, `owner/repo#N`, the
+  issue URL); a value flag given last (`--pr`, `--file`, `--note`, …) exits 2 instead of looping forever;
+  `--admin=…` is refused like `--admin`; `TEST_GLOBS` match a top-level test file with `**/`.
+- `worktree`: the in-use check finds its own process under macOS's bash 3.2.
+- `review-nudge`: Windows paths (`C:\…`) in the transcript are matched to the repository.
+- Onboarding: numbering in a message that waits for you starts at 1 (decisions, then questions); Claude Code's own
+  "commit only when asked" instruction is not an instruction file, and approving the plan is the ask; a 403 on a
+  private repository's branch protection reads "not available on this plan".
+
+Fixes a first install on Windows that could lock every session out. To merge: take `hooks/` (all of it: the guard,
+the commit check, `hook-lib.sh` and `hooks-check.sh` changed together) and the onboarding's two `.gitattributes`
+lines; if your copy was checked out with CRLF, first run, in your own terminal at the repository's top,
+`git ls-files .claude | git -c core.autocrlf=false checkout-index -f --stdin`.
+
+- Onboarding Step 0 appends `*.sh text eol=lf` and `.claude/** text eol=lf` to your `.gitattributes` (append only,
+  shown in the plan, in Step 0's commit). Git for Windows' default `core.autocrlf=true` otherwise checked the pack
+  out with CRLF, and a CRLF hook script exits with an error that blocks every tool call, in warn mode too. A rule
+  of yours that conflicts, or a file already committed with CRLF, is a Phase 1 question, never an overwrite.
+- The protected-file guard no longer refuses every call when it cannot read its own configuration (a malformed
+  `hooks.env`, an unreadable protected list) or has no JSON parser. It refuses (or asks about) only calls that touch,
+  or may touch, a protected path (the settings files, anything under `.claude/`, every glob it can still read) and
+  allows the rest with a warning that names the problem and its one-line repair. Without a parser it judges the
+  call's `tool_input` text, never the transcript path.
+- The commit check: a malformed `hooks.env` refuses only commits, with the repair command; without a parser only a
+  command that says `git … commit` is judged, from its `tool_input` text.
+- `hooks-check.sh` reports CRLF files under `.claude/hooks` and `.claude/skills`, and a missing jq or a `python3` that
+  does not run (the Microsoft Store stub), each as a WARN with its fix. It still reports a fully CRLF hooks folder
+  (itself included) instead of failing on its own first line.
+- The onboarding's Windows prerequisites: after `winget install jqlang.jq GitHub.cli`, open a new terminal and confirm
+  `jq --version` (or add WinGet's Links folder to PATH), and start Claude Code from that terminal.
+- New skill `tutorial`: a short, read-only walkthrough of what the repository has installed, for the session after
+  the onboarding. It names the main flow (`/start <issue>` → `/review-plan` → build → `/review-code` → `/ship` →
+  `/retro`) and the side tools (`/checkpoint`, `/trim`, `/peer-review`, `/worktree`) with when to use each, only for
+  the skills actually installed (and how to add a missing one); says which hooks are in warn mode and which enforce
+  (through the installed `hooks-check.sh`) and ship's `REVIEW_GATE`; lists the open onboarding follow-ups from
+  `<docs root>/humanmaxxing-follow-ups.md` with the next one to do; and ends with one concrete next step. A missing
+  file is one line, never a stop. Its only grants are its data script (`bin/tutorial-data.sh`), `Read`, `Glob` and
+  `Grep`. The onboarding installs it at step 7 with `peer-review` and `trim`, always (a same-name skill of yours is
+  kept), and its final message now ends: restart the session, then run `/tutorial`. **To merge:** copy
+  `skills/tutorial/` into `.claude/skills/tutorial/` and record it with `tools/hm-lock.sh record`; nothing to fill.
+- Onboarding step 11 pins the follow-ups file's format (one `## <title>` section per item, in the order to do them; a
+  finished item is deleted), which `/tutorial` reads.
+
 ## 0.1.0
 
 First public release. Everything is new; there is nothing to merge.
@@ -81,3 +134,10 @@ First public release. Everything is new; there is nothing to merge.
   `PROTECTED_FILES` set to `see .claude/protected-files.txt`, the `ship` and `review-code` gates check the
   list plus the guard's always-protected files, and stop when the list file is missing; they are the
   pre-merge check for what the guard's shell check cannot see.
+
+### Known issues
+
+- Windows: the hooks add about 1–2 s to each tool call; `worktree remove` cannot detect programs running in the
+  folder there, so it asks before removing.
+- `ship`'s CI failure labels and its WIP-commit squash are still prose instructions, not scripted.
+- `checkpoint` does not write pass sentinels, so `ship` re-runs the local checks once per pull request.

@@ -36,6 +36,10 @@ so it is never committed.
 It interviews you once, verifies your answers against the repo, proposes an ordered install plan,
 stops for your approval, and installs one artifact at a time with a resumable ledger.
 
+When it is done, restart the session (exit and start `claude` again, so the new hooks and skills load) and run
+`/tutorial`: a short, read-only walkthrough of the flow (`/start` → `/review-plan` → build → `/review-code` → `/ship`
+→ `/retro`), which hooks warn and which enforce, your open follow-ups, and what to do next.
+
 **Tools.** The scripts need `bash`, `git` and the usual POSIX tools; `gh` for anything that reads GitHub, and `jq`
 for `ship` and for installing the hooks (the hooks themselves use `jq`, else `python3`, else a cautious no-parser mode).
 **On Windows**, Claude Code runs commands in Git for Windows' bash, which brings everything except `jq` and `gh`:
@@ -57,6 +61,7 @@ answers to `python3` without installing anything is detected and treated as no p
 | `skills/ship` | Commit → PR → merge with blocking quality and E2E gates |
 | `skills/retro` | Weekly read-only retrospective: commit mix, fix chains, issues opened vs closed, recurring review findings, an audit of fixes that patched one instance instead of the class, and whether the install is behind the latest release. Writes one report; suggestions become issues or rule changes only when you approve each |
 | `skills/trim` | Writes a `/compact` command tailored to the conversation (keeps decisions, reasoning and pending work; drops redundant tool output); before a compact headed for a ship or a commit of unreviewed code it checks ship's review sentinel and runs review-code first |
+| `skills/tutorial` | Read-only walkthrough after the onboarding: how to use the installed skills in order, which hooks warn and which enforce, ship's review gate, your open follow-ups, and one concrete next step. Changes nothing |
 | `skills/bootstrap-agents` | Surveys your repo and proposes a subagent roster and the reviewer detection table |
 | `skills/bootstrap-claude-mds` | Proposes folder-level `CLAUDE.md` files where they are earned |
 | `docs/genericize.md` | How an internal skill becomes a public one — the policy every file here followed |
@@ -70,6 +75,8 @@ answers to `python3` without installing anything is detected and treated as no p
 0.1.0 is the first public release. It includes the onboarding guide, the two templates, eleven skills (`start`,
 `review-plan`, `review-code`, `peer-review`, `worktree`, `checkpoint`, `ship`, `retro`, `trim`, `bootstrap-agents`,
 `bootstrap-claude-mds`), the first hooks pack for Claude Code, and the `hm-lock.sh` and `hm-feedback.sh` tools.
+The next release adds a twelfth skill, `tutorial`, which the onboarding installs at step 7 alongside `peer-review`
+and `trim` and points to in its last line.
 The shell scripts have a test suite (`bash tests/run.sh`) that CI runs on Linux, on macOS's bash 3.2 and on Windows (Git for Windows' bash).
 [CHANGELOG.md](CHANGELOG.md) lists what each release changed. See each skill's Configuration block for what you
 must fill in before first use.

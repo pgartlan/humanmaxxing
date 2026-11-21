@@ -127,6 +127,23 @@ warned "warn mode, no JSON parser: a file edit is allowed with a warning"
 mkdir -p "$T_TMP/elsewhere/.claude"
 E "$T_TMP/elsewhere/.claude/settings.json"; expect_decision ask "warn mode: a settings file outside the repository is still asked about"
 
+# CRLF configuration (what Git for Windows' core.autocrlf=true checks out) in warn mode: hooks.env and the list read as
+# with LF, so warn mode holds: warnings only, no refusal, in bypassPermissions too, and nothing reads as broken.
+t_hook_fixture g-crlf-warn HOOKS_MODE=warn 'COMMIT_CHECK_CMD=echo failing-check-output; false' COMMIT_CHECK_TIMEOUT_SECS=5
+cp .claude/hooks/hooks.env "$T_TMP/crlf-env.lf"; t_crlf "$T_TMP/crlf-env.lf" .claude/hooks/hooks.env
+cp .claude/protected-files.txt "$T_TMP/crlf-list.lf"; t_crlf "$T_TMP/crlf-list.lf" .claude/protected-files.txt
+check "the fixture's hooks.env really has CRLF line ends" grep -qU "$(printf '\r')" .claude/hooks/hooks.env
+for m in default bypassPermissions dontAsk; do
+  E "$HR/.gitignore" "$m"; warned "CRLF hooks.env, warn mode, $m: an Edit of a listed file is allowed with a warning"
+  refute_out 'configuration is broken|malformed' "…and the CRLF configuration is not read as broken ($m)"
+  E "$HR/src/app.ts" "$m"; expect_decision none "CRLF hooks.env, warn mode, $m: an unlisted file stays silent"
+  B "rm .gitignore" "$m"; warned "CRLF hooks.env, warn mode, $m: a Bash write to a listed file is allowed with a warning"
+  B "npm test" "$m"; expect_decision none "CRLF hooks.env, warn mode, $m: a command naming nothing stays silent"
+  t_hook commit-check "$(t_tool_json Bash command 'git commit -m x' "$m")"; expect_rc 0 "CRLF hooks.env, warn mode, $m: a failing commit check does not refuse the commit"
+  expect_out '^warn-only: would have refused this commit' "…it warns instead ($m)"
+  t_hook commit-check "$(t_tool_json Bash command 'ls' "$m")"; expect_decision none "CRLF hooks.env, warn mode, $m: a non-commit command stays silent"
+done
+
 # --- the commit check ----------------------------------------------------------------------------------------------------
 C() { t_hook commit-check "$(t_tool_json Bash command "$1")"; }
 t_hook_fixture c-default 'COMMIT_CHECK_CMD=echo failing-check-output; false' COMMIT_CHECK_TIMEOUT_SECS=5

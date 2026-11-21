@@ -2,8 +2,9 @@
 # protected-file-guard.sh: an edit of a protected file is asked about (or refused where nobody can be asked), a read
 # or an unlisted file passes silently, and no error path allows silently.
 # Mutations this file must catch (run once by hand with HOOKS_UNDER_TEST=<mutated copy of hooks/>):
-#   drop the symlink walk (hk_resolve returns the path as given) · drop the Bash branch · a missing list → allow ·
-#   answer "ask" in bypassPermissions mode · treat every git subcommand as a read.
+#   drop the symlink walk (hk_resolve returns the path as given) · drop the Bash branch · a missing list → silent allow ·
+#   a broken configuration → refuse every call · no parser → refuse every file edit · search the whole raw input (with
+#   transcript_path) for .claude/ · answer "ask" in bypassPermissions mode · treat every git subcommand as a read.
 . "$(dirname "$0")/../lib.sh"
 
 unset CLAUDE_PROJECT_DIR   # the session's start folder is given per case; never the runner's own
@@ -211,19 +212,41 @@ case "${OSTYPE:-}" in
   *) t_skip "Windows paths from Claude Code (C:\\…): only Git for Windows' bash has cygpath to map them" ;;
 esac
 
-# --- configuration errors: never a silent allow --------------------------------------------------------------------
+# --- configuration errors: never a silent allow, never a lockout ------------------------------------------------------
+# A broken configuration protects what the guard can still be sure of (the settings files, .claude/, the globs it can
+# read) and allows every other call with a warning naming the error and the repair: a session in bypassPermissions
+# must never be refused every call, the repair included.
 t_hook_fixture cfg-missing
+git add -A && git commit -qm list
 rm .claude/protected-files.txt
-E "$HR/src/app.ts";                       expect_decision ask  "missing list → ask, whatever the file"
-expect_out 'missing or unreadable' "the answer names the missing list"
-E "$HR/src/app.ts" bypassPermissions;     expect_decision deny "missing list in bypassPermissions → deny"
+E "$HR/src/app.ts";                       expect_warned 'missing or unreadable' "missing list: an unlisted file is allowed, with a warning naming the missing list"
+E "$HR/src/app.ts" bypassPermissions;     expect_warned 'checkout-index' "missing list in bypassPermissions: an unlisted file is allowed, and the warning has the repair"
+E "$HR/.gitignore" bypassPermissions;     expect_decision deny "missing list: a file the committed list names is still refused in bypassPermissions (read from HEAD)"
+E "$HR/.claude/hooks/hooks.env" bypassPermissions; expect_decision deny "missing list: the hooks folder is still refused"
 t_hook_fixture cfg-malformed
 echo 'not a key value line' >> .claude/hooks/hooks.env
-E "$HR/src/app.ts";                       expect_decision ask  "malformed hooks.env → ask"
-expect_out 'malformed' "the answer says hooks.env is malformed"
+E "$HR/src/app.ts";                       expect_warned 'malformed' "malformed hooks.env: an unlisted file is allowed, with a warning that says hooks.env is malformed"
+# The tester's case: bypassPermissions, hooks.env broken. Only what is (or may be) protected is refused.
+T_STDIN="$(t_tool_json_tp Edit file_path "$HR/src/app.ts" bypassPermissions)"; run bash "$HD/protected-file-guard.sh"
+expect_warned 'git ls-files \.claude \| git -c core\.autocrlf=false checkout-index -f --stdin' "malformed hooks.env in bypassPermissions: a non-protected Edit is allowed, the warning carries the CRLF repair"
+T_STDIN="$(t_tool_json_tp Edit file_path "$HR/.gitignore" bypassPermissions)"; run bash "$HD/protected-file-guard.sh"
+expect_decision deny "malformed hooks.env in bypassPermissions: an Edit of a listed file is refused"
+expect_out 'checkout-index -f --stdin' "…and the refusal prints the repair command"
+T_STDIN="$(t_tool_json_tp Edit file_path "$HR/.claude/settings.json" bypassPermissions)"; run bash "$HD/protected-file-guard.sh"
+expect_decision deny "malformed hooks.env in bypassPermissions: an Edit of a settings file is refused"
+expect_out 'checkout-index -f --stdin' "…with the repair command"
+T_STDIN="$(t_tool_json_tp Edit file_path "$HR/.claude/hooks/hooks.env" bypassPermissions)"; run bash "$HD/protected-file-guard.sh"
+expect_decision deny "malformed hooks.env in bypassPermissions: an Edit of hooks.env itself is refused (the user repairs it)"
+T_STDIN="$(t_tool_json_tp Bash command 'npm test' bypassPermissions)"; run bash "$HD/protected-file-guard.sh"
+expect_warned 'configuration is broken' "malformed hooks.env in bypassPermissions: a command naming nothing protected is allowed, with the warning"
+T_STDIN="$(t_tool_json_tp Bash command 'echo x > .gitignore' bypassPermissions)"; run bash "$HD/protected-file-guard.sh"
+expect_decision deny "malformed hooks.env in bypassPermissions: a command writing a listed file is refused"
+printf 'HOOKS_MODE=warn\n' >> .claude/hooks/hooks.env
+E "$HR/.gitignore";                       expect_decision ask  "malformed hooks.env that says HOOKS_MODE=warn: the mode cannot be trusted, enforce (ask)"
 t_hook_fixture cfg-badglob
 printf './x\n' >> .claude/protected-files.txt
-E "$HR/src/app.ts";                       expect_decision ask  "a glob spelling the guard cannot honour → ask"
+E "$HR/src/app.ts";                       expect_warned 'cannot honour' "a glob spelling the guard cannot honour: an unlisted file is allowed, with a warning naming the spelling"
+E "$HR/.gitignore";                       expect_decision ask  "…and the list's other globs are still protected"
 t_hook_fixture cfg-class
 printf 'config/[ab].lock\n' >> .claude/protected-files.txt
 E "$HR/config/a.lock";                    expect_decision ask  "a [ab] class in a glob is a configuration error → ask"
@@ -239,14 +262,13 @@ expect_out 'protected-files\.txt' "…naming the list it matched in"
 E "$HR/.github/workflows/ci.yml";         expect_decision ask  "…and a glob line of the CRLF list matches"
 E "$HR/config/x.lock";                    expect_decision ask  "…and so does a wildcard line"
 printf 'PROTECTED_FILES_FILE=.claude/protected-files.txt\rx\n' > .claude/hooks/hooks.env
-E "$HR/src/app.ts";                       expect_decision ask  "a CR inside a hooks.env line (not its end) → ask"
-expect_out 'malformed' "the answer says hooks.env is malformed"
+E "$HR/src/app.ts";                       expect_warned 'malformed' "a CR inside a hooks.env line (not its end) is malformed: allowed with a warning that says so"
+E "$HR/.gitignore";                       expect_decision ask  "…and a listed file is still asked about"
 t_kv_crlf_agree "$T_ROOT/hooks/hook-lib.sh" hk_kv_get "$T_ROOT/hooks/hooks.env.example" \
   "a CRLF copy of hooks.env.example reads every key as the LF original does, with no CR in any value"
 t_hook_fixture cfg-comment
 printf 'PROTECTED_FILES_FILE=.claude/protected-files.txt # the list\n' > .claude/hooks/hooks.env
-E "$HR/src/app.ts";                       expect_decision ask  "a trailing # comment on a value → ask"
-expect_out 'configuration is broken' "the answer says the configuration is broken"
+E "$HR/src/app.ts";                       expect_warned 'configuration is broken' "a trailing # comment on a value: allowed with a warning that the configuration is broken"
 T_HOOK_LIST='' t_hook_fixture cfg-empty
 : > .claude/protected-files.txt
 E "$HR/.gitignore";                       expect_decision none "empty list → nothing but the built-ins is protected"
@@ -306,25 +328,41 @@ else
   echo "  SKIP  python3 is not installed here: the python3-only path is not exercised"
 fi
 NONE="$(t_path_without jq python3)"
-T_STDIN="$(t_tool_json Edit file_path "$HR/.gitignore")"; run env PATH="$NONE" CLAUDE_PROJECT_DIR="$HR" bash "$HD/protected-file-guard.sh"; expect_decision ask "no parser: a call naming a protected file → ask"
-expect_out 'install jq or python3' "no parser: the answer says how to get a precise answer"
-T_STDIN="$(t_tool_json Edit file_path "$HR/src/a.ts")"; run env PATH="$NONE" CLAUDE_PROJECT_DIR="$HR" bash "$HD/protected-file-guard.sh"; expect_decision ask "no parser: every file-tool call is asked about (a symlink cannot be followed without one)"
+# No parser: judged from the raw tool_input text. A call naming a protected file, .claude/ or a settings file is asked
+# about (refused where nobody can be asked); every other call is allowed with a loud warning and the jq fix. The
+# inputs carry a transcript_path under .claude/ (as Claude Code sends), which must never count as the call naming it.
+T_STDIN="$(t_tool_json_tp Edit file_path "$HR/.gitignore")"; run env PATH="$NONE" CLAUDE_PROJECT_DIR="$HR" bash "$HD/protected-file-guard.sh"; expect_decision ask "no parser: a call naming a protected file → ask"
+expect_out 'winget install jqlang\.jq' "no parser: the answer says how to install jq"
+expect_out 'LOCALAPPDATA%.+WinGet.+Links to PATH' "…and the PATH fix when jq is installed but not found"
+T_STDIN="$(t_tool_json_tp Edit file_path "$HR/src/a.ts" bypassPermissions)"; run env PATH="$NONE" CLAUDE_PROJECT_DIR="$HR" bash "$HD/protected-file-guard.sh"
+expect_warned 'no JSON parser' "no parser, bypassPermissions: an Edit naming nothing protected is allowed, with a loud warning (a transcript_path under .claude/ does not count)"
+expect_out '^WARNING: the protected-file guard has no JSON parser' "…the warning is on stderr too"
+T_STDIN="$(t_tool_json Edit file_path "$HR/src/a.ts" bypassPermissions | sed 's#}$#,"transcript_path":"/home/u/.claude/projects/p/t.jsonl","agent_transcript_path":"C:\\\\Users\\\\u\\\\.claude\\\\x.jsonl"}#')"
+run env PATH="$NONE" CLAUDE_PROJECT_DIR="$HR" bash "$HD/protected-file-guard.sh"
+expect_warned 'no JSON parser' "no parser, bypassPermissions: transcript paths AFTER tool_input do not count as naming .claude/ either (key order is not a contract)"
+T_STDIN="$(t_tool_json_tp Edit file_path "$HR/.claude/hooks/hooks.env" bypassPermissions)"; run env PATH="$NONE" CLAUDE_PROJECT_DIR="$HR" bash "$HD/protected-file-guard.sh"; expect_decision deny "no parser, bypassPermissions: an Edit under .claude/hooks is refused"
+T_STDIN="$(t_tool_json_tp Edit file_path "$HR/.claude/skills/x/SKILL.md" bypassPermissions)"; run env PATH="$NONE" CLAUDE_PROJECT_DIR="$HR" bash "$HD/protected-file-guard.sh"; expect_decision deny "no parser, bypassPermissions: any path under .claude/ is refused (the exact path cannot be read)"
+T_STDIN="$(t_tool_json_tp Edit file_path 'C:\repo\.claude\hooks\hooks.env' bypassPermissions)"; run env PATH="$NONE" CLAUDE_PROJECT_DIR="$HR" bash "$HD/protected-file-guard.sh"; expect_decision deny "no parser: a Windows path under .claude\\ is refused too"
+T_STDIN="$(t_tool_json_tp Write file_path "$HR/sub/.claude/settings.local.json" bypassPermissions)"; run env PATH="$NONE" CLAUDE_PROJECT_DIR="$HR" bash "$HD/protected-file-guard.sh"; expect_decision deny "no parser, bypassPermissions: a settings file is refused"
 mkdir -p "$HR/state"; ln -s state "$HR/link"
-T_STDIN="$(t_tool_json Edit file_path "$HR/link/State.txt")"; run env PATH="$NONE" CLAUDE_PROJECT_DIR="$HR" bash "$HD/protected-file-guard.sh"; expect_decision ask "no parser: a path through a symlink → ask"
-T_STDIN="$(t_tool_json Bash command 'npm test')"; run env PATH="$NONE" CLAUDE_PROJECT_DIR="$HR" bash "$HD/protected-file-guard.sh"; expect_decision none "no parser: a command naming nothing protected → allowed"
+T_STDIN="$(t_tool_json_tp Edit file_path "$HR/link/State.txt")"; run env PATH="$NONE" CLAUDE_PROJECT_DIR="$HR" bash "$HD/protected-file-guard.sh"; expect_warned 'symlink is not followed' "no parser: a path naming nothing protected is allowed with the warning, which says a symlink is not followed"
+T_STDIN="$(t_tool_json_tp Bash command 'npm test')"; run env PATH="$NONE" CLAUDE_PROJECT_DIR="$HR" bash "$HD/protected-file-guard.sh"; expect_warned 'no JSON parser' "no parser: a command naming nothing protected → allowed, with the warning"
 t_hook_fixture cfg-noparser
 echo 'not a key value line' >> .claude/hooks/hooks.env
-T_STDIN="$(t_tool_json Bash command 'echo x > .gitignore')"; run env PATH="$NONE" CLAUDE_PROJECT_DIR="$HR" bash "$HD/protected-file-guard.sh"; expect_decision ask "no parser and a broken configuration → ask"
+T_STDIN="$(t_tool_json_tp Bash command 'echo x > .gitignore')"; run env PATH="$NONE" CLAUDE_PROJECT_DIR="$HR" bash "$HD/protected-file-guard.sh"; expect_decision ask "no parser and a broken configuration: a command naming a listed file → ask"
 refute_out 'unbound variable' "…with no shell error on the way"
+expect_out 'checkout-index' "…and the answer carries the CRLF repair"
+T_STDIN="$(t_tool_json_tp Edit file_path "$HR/src/a.ts" bypassPermissions)"; run env PATH="$NONE" CLAUDE_PROJECT_DIR="$HR" bash "$HD/protected-file-guard.sh"
+expect_warned 'configuration is broken' "no parser and a broken configuration, bypassPermissions: an unlisted Edit is allowed, with the warning"
 t_hook_fixture input2
 T_STDIN="$(t_tool_json Edit file_path "$HR/.gitignore" bypassPermissions)"; run env PATH="$NONE" CLAUDE_PROJECT_DIR="$HR" bash "$HD/protected-file-guard.sh"; expect_decision deny "no parser: bypass mode is still read → deny"
 # A python3 that is on PATH but does not run (Windows' Microsoft Store alias: "Python was not found", exit 49) is no
 # parser, never "the input is not JSON" (exit 2 would block every tool call).
 mkdir -p "$T_TMP/stubpy" && printf '#!/bin/sh\necho "Python was not found" >&2\nexit 49\n' > "$T_TMP/stubpy/python3" && chmod +x "$T_TMP/stubpy/python3"
 T_STDIN="$(t_tool_json Edit file_path "$HR/src/a.ts")"; run env PATH="$T_TMP/stubpy:$NONE" CLAUDE_PROJECT_DIR="$HR" bash "$HD/protected-file-guard.sh"
-expect_decision ask "a python3 that does not run: the no-parser answer (ask), not exit 2"
+expect_warned 'no JSON parser' "a python3 that does not run: the no-parser answer (allowed with the warning), not exit 2"
 T_STDIN="$(t_tool_json Bash command 'npm test')"; run env PATH="$T_TMP/stubpy:$NONE" CLAUDE_PROJECT_DIR="$HR" bash "$HD/protected-file-guard.sh"
-expect_decision none "a python3 that does not run: a command naming nothing protected → allowed"
+expect_warned 'no JSON parser' "a python3 that does not run: a command naming nothing protected → allowed, with the warning"
 if command -v jq >/dev/null 2>&1; then
   # With jq for the input, python3 is only the path resolver: one that does not run, or that answers in Windows form
   # (a native python under Git for Windows: C:\…), is not used, and the resolver walks the path itself.

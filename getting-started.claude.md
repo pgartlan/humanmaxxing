@@ -223,8 +223,9 @@ through the dialog like every other phase's.
 ```
 
 - **Choices, not open questions.** Anything with a known set of answers is a decision with
-  lettered options, each stating its effect. Number decisions and questions in one sequence, so
-  a reply like `1B, 3: Vercel` is unambiguous.
+  lettered options, each stating its effect. Number decisions and questions in one sequence that
+  starts at 1 in every message: decisions first, then questions continuing the count (the layout's
+  `3.` is the first question after two decisions), so a reply like `1B, 3: Vercel` is unambiguous.
 - **A conflict between the user's existing instructions and the template** is always offered as:
   **A) keep yours** (their rule replaces the template's, and "Project Rules" records it as a
   deliberate override of that rule); **B) use the template's** (their line is dropped);
@@ -511,6 +512,7 @@ or partly; never hold the first pass for them.
 | Template slot | Source |
 |---|---|
 | Where the filled files land | Not asked. `CLAUDE.md` is created at the **repository root** of the folder the onboarding works in (the Step 0 worktree), in Step 1 of Phase 3; its long-form companion goes at the details-file path below. Nothing is written into the downloaded copy |
+| Line-end rules (`.gitattributes`) | Not asked. Step 0 appends `*.sh text eol=lf` and `.claude/** text eol=lf` to the repository's `.gitattributes` (creating it when there is none), each only when the file does not already have that exact line, under one `#` line saying why ("HumanMaxxing: hook scripts and installed config stay LF on every checkout; a CRLF hook script cannot run"). Appended only: the user's existing lines are never rewritten, reordered or removed. Shown in the plan as a diff of `.gitattributes` and committed in Step 0's commit. A rule of theirs that conflicts, or a file already committed with CRLF, is the Phase 1 decision "Line ends of the installed files" (its B leaves the file untouched) |
 | Domain invariant | (b), verbatim, refused if skipped; changed later only as (b) says (a wrong name corrected, a change of meaning one decision) |
 | Integration / staging / prod branch names, feature-branch prefix | (e) + (f). An environment with no branch of its own gets no branch name: the template's branch list drops it and its "Promotion" line states the real flow ("feature → main; production deploys from main"). The branch-name pattern is the one most recent branches follow, whatever its shape (`feature/<slug>`, `<issue>-<slug>`, `<name>/<slug>`); the template's example is only the fallback when no pattern dominates (`feature/`). The onboarding's own branch (Step 0) is `<prefix>agent-onboarding` with that finding's prefix (`feature/agent-onboarding` on the fallback; `agent-onboarding` where the shape starts with an issue number or has no prefix) |
 | `WORKTREE_LAYOUT` (the `start` skill) and every key in the worktree skill's `worktree.env` except the launcher keys | (e2). `WORKTREE_LAYOUT=siblings`, always: not asked; `single` only when the user asks for it unprompted, with a reason the plan records. (`start` itself still stops and asks when `WORKTREE_LAYOUT` is unset or `UNVERIFIED`, for installs made without this file.) The integration branch name fills five places from the one answer: `BASE_BRANCH` in `worktree.env`, `BASE_BRANCH` in `ship.env`, `BASE_BRANCH` in `retro.env`, `INTEGRATION_BRANCH` in `start`, `INTEGRATION_BRANCH` in `bootstrap-claude-mds`. The issue guard, claim and push are always on when the repository has a tracker the agent can drive. On GitHub the example file's lines stay (`bin/worktree-issue.sh` in `ISSUE_TITLE_CMD`, `ISSUE_GUARD_CMD`, `ISSUE_CLAIM_CMD`; `PUSH_ON_ISSUE=1`), and the confirmed states fill `ISSUE_PROJECT` (the board as `<owner>/<number>`), `ISSUE_STARTABLE` and `ISSUE_IN_PROGRESS`; another tracker gets its own commands in the three slots. With no tracker or no remote the whole issue group is emptied, not left at the example's values: `ISSUE_TITLE_CMD`, `ISSUE_GUARD_CMD`, `ISSUE_CLAIM_CMD`, `ISSUE_PROJECT`, `ISSUE_STATUS_FIELD`, `ISSUE_STARTABLE` and `ISSUE_IN_PROGRESS` empty, `PUSH_ON_ISSUE=0`, one comment line above the group saying why, and the plan says so; `UNVERIFIED` where they did not answer. `COPY_FILES` lists only files that exist in the primary copy now; a file the team will add later goes in a comment line above it, so the first create does not warn about a missing file. `POST_CREATE_MODE` keeps the example's value (`wait`) and is not asked; Step 0's own create passes `--background`. A copy of a GitHub repository (Phase 1, "A remote that is not on GitHub", A) adds `GH_REPO=<owner/repo>`, the named GitHub copy, so every `gh` call targets it and not the local remote (`gh` reads `GH_REPO` itself too); otherwise `GH_REPO` stays empty |
@@ -523,7 +525,7 @@ or partly; never hold the first pass for them.
 | Hook wiring: `.claude/settings.json` or `.claude/settings.local.json` | (j), default A (`.claude/settings.json`); not asked again at step 8 |
 | Template sections that do not apply | Not asked. A section of either template written for something this repo does not have (a tracker, a browser UI, a merge queue, an infrastructure tool, an SDK) is removed at Step 1, not kept as the template wrote it (the details file's "Context Optimization Hooks" section is never removed here: the hooks pack arrives at step 8, after Step 1, and that section says how to install or reinstall it); a pointer to a file the onboarding does not create (a dev-reference doc, a todo file) is pointed at a file that exists (the README) or removed. Removing a section of `CLAUDE.md` also removes the details-file section it points to, and every other line that names either (grep both files for the heading and its anchor), so nothing points at a section that is gone. The Step 1 report lists every removed section and pointer with its reason, so any of them can be added back from the template. "Out-of-Scope Subsystems" is not removed silently: when the first pass found a candidate (a component the code treats as external or best-effort), it is a question at Step 1 ("<component> in `<path>`: is it out of scope for the core system?"); with none, the section goes |
 | The template's opinionated defaults | Not filled silently. Each of these is checked against the repository's own evidence (its instruction files, CI config and comments, check scripts, procedure docs): small unrelated fixes folded into the current PR or split into their own; when a fix adds a class guard and of what kind (a lint rule, a test, a CI check), and whether new CI checks are welcome at all; `set -o pipefail` as the way to capture exit codes; what "protected" means for a file. Evidence of a different team practice → a conflict, offered like one from an existing instruction file (A–D); no evidence → the template's rule, listed in the Step 1 report as "template default, nothing in the repository says otherwise" |
-| Protected files | Not asked directly. Phase 1 proposes candidates: anything that looks like a schema or state-version marker, a pricing table, a kill-switch config, and every file the repository itself guards (a CI workflow or check script that fails when the file changes, a label a change to it needs, a "never edit" note in its docs or at the top of the file, a generated file, a sole-owner CODEOWNERS entry, a file only bots commit to, a CI baseline: the commands are in Phase 1's "Guards, checks and decisions"). A candidate is a single file or a small fixed set, never a whole folder of routine work (a migrations folder agents add to every week is not protected; a marker file whose change forces a rebuild is). The user confirms or names their own at Step 1; steps 2 and 3 can add candidates (Phase 3, "Later steps can reopen earlier lists"). `.claude/settings.json` and `.claude/settings.local.json` are not offered: the guard always protects them, listed or not (they can switch the hooks off with `disableAllHooks`), as it does the hooks folder and the list itself; the report says so. Step 1 writes the confirmed list to `.claude/protected-files.txt`, one glob per line with each file's reason on a `#` line above it. Each glob is spelled the way the guard reads it: a path from the repository's top, `*` and `?` staying inside one folder, `**/` spanning folders (a whole folder is `config/**`); no leading `./` or `/`, no trailing `/`, no `{a,b}`, no `[..]`, no `!negation`, no `#` after the glob on its line, and not all wildcards. The guard treats a list with any of those as broken (it then asks about every call), so step 8's installer plan refuses such a list and names the lines to fix. That file is the one list: `<YOUR-PROTECTED-FILES>` in `CLAUDE.md` and the `PROTECTED_FILES` values of `ship` and `review-code` point at it instead of repeating it, and step 8's guard reads it |
+| Protected files | Not asked directly. Phase 1 proposes candidates: anything that looks like a schema or state-version marker, a pricing table, a kill-switch config, and every file the repository itself guards (a CI workflow or check script that fails when the file changes, a label a change to it needs, a "never edit" note in its docs or at the top of the file, a generated file, a sole-owner CODEOWNERS entry, a file only bots commit to, a CI baseline: the commands are in Phase 1's "Guards, checks and decisions"). A candidate is a single file or a small fixed set, never a whole folder of routine work (a migrations folder agents add to every week is not protected; a marker file whose change forces a rebuild is). The user confirms or names their own at Step 1; steps 2 and 3 can add candidates (Phase 3, "Later steps can reopen earlier lists"). `.claude/settings.json` and `.claude/settings.local.json` are not offered: the guard always protects them, listed or not (they can switch the hooks off with `disableAllHooks`), as it does the hooks folder and the list itself; the report says so. Step 1 writes the confirmed list to `.claude/protected-files.txt`, one glob per line with each file's reason on a `#` line above it. Each glob is spelled the way the guard reads it: a path from the repository's top, `*` and `?` staying inside one folder, `**/` spanning folders (a whole folder is `config/**`); no leading `./` or `/`, no trailing `/`, no `{a,b}`, no `[..]`, no `!negation`, no `#` after the glob on its line, and not all wildcards. The guard treats a list with any of those as broken (it then protects only what it can still be sure of: the settings files, everything under `.claude/` and the list's other globs, and warns on every call with the repair), so step 8's installer plan refuses such a list and names the lines to fix. That file is the one list: `<YOUR-PROTECTED-FILES>` in `CLAUDE.md` and the `PROTECTED_FILES` values of `ship` and `review-code` point at it instead of repeating it, and step 8's guard reads it |
 | Tenant key | Not asked. Phase 1 greps for it (as `bootstrap-agents`' own survey does); "not detected" is a legitimate answer, not a gap to guess at. Not detected → Step 1 removes the "Multi-tenancy" line of Key Guardrails (a single-tenant app has no tenant key), and the Step 1 report says so. A key spelled differently in different stores is recorded with each spelling and where it applies |
 | `checkpoint`'s folders: `SESSION_SUMMARY_DIR`, `PLAN_ARCHIVE_DIR`, `REVIEW_FINDINGS_DIR`, `CHANGELOG_DIR` | Not asked. The repository's own folders when the docs layout has them; otherwise `<docs root>/sessions/`, `<docs root>/plans/`, review-code's `FINDINGS_LOG_DIR`, and empty (no changelog fragments) for `CHANGELOG_DIR` unless the repository keeps them. Nothing is created until the skill first writes there |
 | `TRACKER` (`review-plan`, `review-code`, `retro`) and `ISSUE_CMD` (`start`) | (e): `github` when issues live in this repository's GitHub issues, otherwise `none`. With `none`, `start` takes a task described in words instead of an issue number (its `ISSUE_CMD` empty, with a comment line above it), and the review skills list proposed tickets in the conversation instead of filing them |
@@ -535,6 +537,8 @@ or partly; never hold the first pass for them.
 | `LENS_WEIGHTS`, `SMALL_DIFF_SCORE`, `REVIEWER_STEP_SCORE`, `LENS_MIN_SCORE`, `LENS_CHECK_<agent>` (`review-code`) | Not asked: the skill's defaults (weights `critical=3 code=1 config=1 test=0.5 docs=0.1`, bonuses `new_exec=25 permission=25 gate=40 deleted=10`; 60; 150; 40), and a lens's mechanical check only where the repository has one for that lens (its leak or lint script) |
 | `TOKEN_BUDGET_MODES` (details file) | Not asked: the template's three modes kept as they are (Frugal / Parallel / Max Parallel, Parallel the default), listed under Defaults taken; a user who named their own modes in an instruction file keeps theirs (Step 1's merge) |
 | `peer-review` (step 7) | Not asked. `GH_REPO` as in `worktree.env` (step 0 writes it, or the (e2) answer when the user kept their own `worktree`; `ship.env` is missing when `ship` is skipped); `PR_REMOTE` = `origin`, or the GitHub copy's URL when `GH_REPO` names a repository origin is not; `BASE_BRANCH` from (e); `CRITICAL_GLOBS_FILE` = the same `.claude/critical-paths.txt` review-code uses; `TRACKER` from (e), as for `review-code` (`retro.env` is written later, at step 9); `KNOWN_DEFERRALS` and `COMPONENT_ALIASES` = `see .claude/skills/review-code/SKILL.md`; `PROTECTED_FILES` = `see .claude/protected-files.txt`; `TENANT_KEY` from the invariant when it names one, else empty; `REAL_TEST_KINDS` from Phase 1's test-signal check, else empty; `HUNK_RATIO` and `VERDICT_MAX_CHARS` keep their worked defaults; `MERGE_METHOD`, `QUEUE_LABEL` and `MERGE_FLAGS` = `see ship.env` when `ship` is installed (one copy, never two), else the merge method, queue label and merge flags Phase 1 read from the repository (empty `MERGE_METHOD` when it settled none: a requested merge then stops and asks) |
+| `tutorial` (step 7) | Not asked, and nothing to fill: the skill has no Configuration block. It reads what the install wrote (`.claude/skills/*/`, `.claude/hooks/hooks.env`, `ship.env`'s `REVIEW_GATE`, `retro.env`'s `TRACKER`, `<docs root>/humanmaxxing-follow-ups.md`) and says in one line when one is missing |
+| `tutorial`'s `allowed-tools` | Not asked, never widened: exactly its data script (`Bash(bash .claude/skills/tutorial/bin/tutorial-data.sh *)`), `Read`, `Glob` and `Grep`. It is read-only, so no write tool, no `git` or `gh` grant and no other skill; the script runs the installed `hooks-check.sh` itself |
 | `TIMEBOX` (`review-code`), `DOMAIN_AGENTS` (`start`) | Not asked: review-code's worked default; `DOMAIN_AGENTS` has one row per domain-expert agent step 2 generated: its detection globs as the signal, the first clause of its description as the investigation angle; never written by hand |
 | `COMMIT`, `AUTOSTASH`, `PUSH` (`checkpoint`) | Not asked: step 4 maps them from the installed `CLAUDE.md`'s rules, found by their text, not by line: the Commits and PRs rule that commits wait for the user's ask → `COMMIT=ask`; Tool Discipline's "No hand-rolled `git stash` or `pop`: use a WIP commit" → `AUTOSTASH=no`; Commits and PRs' "Never push unless the user asks" → `PUSH=ask` (`never` with no remote). A rule Step 1 replaced with the user's own (a conflict answered A or C) maps from that rule instead |
 | `<YOUR-FAIL-LOUDLY-EXAMPLES>` (`CLAUDE.md` #1 RULE) | Not asked: the stack's own silent-failure forms, from (c) (Go: an error assigned to `_`; Python: a bare `except: pass`; JavaScript or TypeScript: an empty `catch`, `?? {}` or `\|\| []` hiding a missing value), each a short code span; a repository with several stacks lists each stack's |
@@ -599,7 +603,9 @@ brackets:
 - **Remote, branch protection, merge queue, issues, boards** (e, e2) — `git remote -v`; with `gh`
   and access, the default branch's protection or rulesets, a merge queue, whether issues are enabled
   and in use, any project board. Name what `gh` could not read (missing, not signed in, no access to
-  this repository); each becomes a follow-up, never a guess.
+  this repository); each becomes a follow-up, never a guess. A 403 on the protection or rulesets
+  query for a private repository usually means the GitHub plan does not offer them (a free personal
+  or organization plan): report "branch protection: not available on this plan", not "no access".
 - **A remote that is not on GitHub** (a local path, another host) — skip the `gh` queries and ask
   one Phase 1 decision. **A copy of a GitHub repository** means: the team's pull requests, reviews
   and merges happen on GitHub, in a repository the user names (`owner/repo`), and this remote is a
@@ -709,7 +715,9 @@ brackets:
   - `worktree`: Step 0 makes the onboarding folder with plain `git worktree add` (the same path
     and branch), writes no `worktree.env` (the slot map's values read from it, `GH_REPO` and
     `BASE_REMOTE`, come from the (e2) answers instead), and `maxx-start` is not offered;
-  - `start`, `review-plan`, `retro`, `trim`, `peer-review`: only that skill is skipped.
+  - `start`, `review-plan`, `retro`, `trim`, `peer-review`, `tutorial`: only that skill is
+    skipped (keep yours only: with your own `tutorial` kept, the onboarding's final line ends at
+    "load)." and leaves out "then run `/tutorial`", which would run yours).
   To get ours instead, rename or remove yours and say so; that step is then run as on a fresh
   install. Two
   cases are always settled in Phase 1: the commits rule (a decision) and the `AGENTS.md` choice (a
@@ -722,7 +730,9 @@ brackets:
     onboarding folder until you commit it yourself; C) ask me before each commit. Default if you
     skip it: A (the commits stay on the onboarding branch; nothing reaches your main branch without
     the merge decision). This is separate from the template conflict about the same rule, which
-    decides what the installed `CLAUDE.md` says.
+    decides what the installed `CLAUDE.md` says. The harness's own built-in instructions (Claude
+    Code's system prompt telling it to commit only when asked) are not an instruction file and raise
+    no conflict: the user approving the Phase 2 plan, which lists each step's commit, is the ask.
   - **An `AGENTS.md` that other harnesses read:** listed under **Defaults taken** next to the
     conflicts, because their answers depend on it (say "copy it" or "import it" to change): A) keep `AGENTS.md` as the shared source, imported by `CLAUDE.md` (where
     the harness supports imports); B) copy its rules into `CLAUDE.md` and leave `AGENTS.md` as it
@@ -743,7 +753,9 @@ brackets:
   only the Microsoft Store's stub is found on the path but does not run (the installer needs `jq`;
   the guards' "block when the hook itself fails" setting needs Claude Code 2.1.295 or later; on
   Windows, Claude Code runs commands in Git Bash, and the missing tools install with `winget
-  install jqlang.jq GitHub.cli`); a hooks manager the dependency install would switch on (husky, lefthook,
+  install jqlang.jq GitHub.cli`: after it, open a NEW terminal, confirm `jq --version` there, and
+  start Claude Code from that terminal, since the hooks get Claude Code's PATH; if `jq --version`
+  still fails, add WinGet's Links folder, `%LOCALAPPDATA%\Microsoft\WinGet\Links`, to PATH); a hooks manager the dependency install would switch on (husky, lefthook,
   simple-git-hooks in the manifest's scripts; Step 0 runs the install with it off and the install's
   commits with git's hooks off, see "The first install never blocks itself"); and where sessions are started (Claude Code reads `.claude/settings.json`
   only from the folder a session starts in, while `.claude/settings.local.json` is read from the
@@ -760,6 +772,20 @@ brackets:
   an ignored folder; `.claude/settings.local.json` and other personal files stay ignored), written
   to `.gitignore` in Step 0 and committed with it; B) keep them ignored: the install stays on this
   machine, and the plan says nothing it installs is shared. Default if you skip it: A.
+- **Line ends of the installed files** (slot map, "Line-end rules") — Git for Windows checks text
+  out with CRLF by default (`core.autocrlf=true`), and a hook script with CRLF cannot run: every
+  hook would exit with an error that blocks every tool call. Step 0 therefore appends two lines to
+  the repository's `.gitattributes`: `*.sh text eol=lf` and `.claude/** text eol=lf`. Check, and
+  report: `git check-attr text eol -- .claude/hooks/x.sh .claude/skills/x/x.env x.sh` (a rule of
+  theirs that already sets `eol=crlf`, `-text`, `binary` or `text=auto` with another `eol` on
+  these paths conflicts), and `git ls-files --eol -- '*.sh' '.claude/**'` (a file already
+  committed with CRLF, `i/crlf`, would show as modified once the lines land, until it is
+  renormalized). Neither is acted on here. A conflicting rule or a CRLF-committed file is a Phase 1
+  decision quoting the line: A) append the two lines anyway (git applies the last matching line,
+  so they win for these paths; a CRLF-committed file is renormalized in the same commit, `git add
+  --renormalize -- <those paths>`, shown in the plan); B) leave `.gitattributes` as it is (the
+  plan says a Windows checkout of the install can then lock its sessions out, and names the
+  repair). Default if you skip it: A. The user's existing lines are never rewritten or removed.
 
 **Never fill a gap with a guess.** A finding states its evidence (the file or command); a question
 the repository cannot settle is a follow-up, not an assumption. Where a finding contradicts what the
@@ -809,8 +835,10 @@ the artifact set's own dependencies require:
    dominates, `agent-onboarding` where the shape starts with an issue number or has no prefix), the
    folder, and the dependency install (`POST_CREATE_CMD`, named): what it reaches (the network,
    caches in the user's home folder such as `~/.npm` or `~/.cache`), that it runs with git hooks
-   managers off, and that it can be skipped (plan decision 1, B, which names what it costs).
-   Approving the plan approves all three. In Phase 3:
+   managers off, and that it can be skipped (plan decision 1, B, which names what it costs). It
+   also shows the `.gitattributes` lines Step 0 appends, as a diff (slot map, "Line-end rules"):
+   `*.sh text eol=lf` and `.claude/** text eol=lf`, or "left as it is" on the Phase 1 answer B.
+   Approving the plan approves all of it. In Phase 3:
    - Fill a copy of `skills/worktree/worktree.env.example` from the (e2) answers in a temporary
      folder **outside the repository** (`mktemp -d`), so the primary copy gains no file.
    - Note `git config --get core.hooksPath` and the primary copy's branch and `git status --short`.
@@ -825,8 +853,11 @@ the artifact set's own dependencies require:
      `~/app-worktrees/feature-agent-onboarding` for `~/app`) and leaves the primary copy as
      it was. The plan names that full path.
    - Change into the new folder; install the skill there (`.claude/skills/worktree/`, the filled
-     file as its `worktree.env`), apply an approved Phase 1 `.gitignore` change, and write the
-     ledger with the approved order. Every later step runs in the new folder, by absolute path in
+     file as its `worktree.env`), apply an approved Phase 1 `.gitignore` change, append the
+     `.gitattributes` lines the plan showed (append only, never rewriting a line of theirs; with a
+     CRLF-committed file, its `git add --renormalize` from the same answer), and write the
+     ledger with the approved order. These go into Step 0's commit, before anything else is
+     installed, so no later checkout of the install, on any machine, gets a CRLF hook script. Every later step runs in the new folder, by absolute path in
      every command; the download stays where it is, read by absolute path.
    - Verify, and record in the ledger's Step 0 note: `git worktree list` shows the new folder; the
      primary copy's branch, `git status --short` and `core.hooksPath` match what you noted; your
@@ -986,10 +1017,13 @@ the artifact set's own dependencies require:
      yet: the critical paths are off until their follow-up", so the rule never claims a live gate;
    - leaves `SECOND_OPINION_CMD` empty in `review-code` and `review-plan`, with a comment line
      above it naming its follow-up (the vendor, and that diffs and plans are sent there);
-   - installs the two small companions, with no question (a Default taken, each named in the
+   - installs the three small companions, with no question (a Default taken, each named in the
      step's message): **`peer-review`** (a verdict on someone else's pull request; its
-     Configuration filled per the slot map) and **`trim`** (writes a `/compact` command for the
-     conversation; `COMPACT_DIR` keeps its worked default). Each is copied from the download into
+     Configuration filled per the slot map), **`trim`** (writes a `/compact` command for the
+     conversation; `COMPACT_DIR` keeps its worked default) and **`tutorial`** (a read-only
+     walkthrough of what is installed and what to do next, the command the onboarding's last line
+     points to; nothing to fill). `tutorial` is installed always, even when the rest of step 7 is
+     skipped: it is tiny, changes nothing, and adapts to whatever is installed. Each is copied from the download into
      `.claude/skills/<name>/` and recorded with `hm-lock.sh record`, like every installed skill.
      A same-name skill or command of the user's own (Phase 1) is kept: that companion is skipped
      and named in the message; it is never copied over.
@@ -1051,9 +1085,9 @@ the artifact set's own dependencies require:
       (only the hooks still ticked; always `--mode warn`, never `--mode enforce` or
       `--git-pre-commit` on the first install). It writes nothing and prints the files it would copy, the handlers it would add,
       the settings file's diff, and two checked promises: nothing outside the settings file's
-      `hooks` block changes, and every hook that was there before stays, in order. Put the whole
+      `hooks` block changes except `env.CLAUDE_CODE_SUBAGENT_MODEL`, added only when no value is set, and every hook that was there before stays, in order. Put the whole
       output and the `CLAUDE.md` hook lines of sub-step 4 below (as a diff) in `step8-report.md`. The
-      message says in plain words what changes ("adds 4 automatic handlers to `.claude/settings.json`: the protected-file guard and the commit check, both warn only (they print what they would have stopped and never block), the pending-question reprint, and the review nudge (warn only: it prints a reminder to run the code review); the commit check runs `<the candidate>`; nothing else in that file changes")
+      message says in plain words what changes ("adds 4 automatic handlers to `.claude/settings.json`: the protected-file guard and the commit check, both warn only (they print what they would have stopped and never block), the pending-question reprint, and the review nudge (warn only: it prints a reminder to run the code review); the commit check runs `<the candidate>`; it also sets the default subagent model to the mid tier when none is set (left out with `--no-subagent-model`); nothing else in that file changes")
       with one decision: **A) install exactly this, with the `CLAUDE.md` lines shown**; **B) not
       now** (the `hooks.env` of sub-step 1 is deleted again, so nothing of the pack is left; the
       ledger records `skipped (declined at step 8)`, and the report keeps the handlers for wiring
@@ -1066,7 +1100,7 @@ the artifact set's own dependencies require:
       (a fix that needs the user beyond this step's decision → `skipped`, above).
       Exit 2 with `settings-unparseable` → the settings file is not valid JSON: the user fixes it
       by hand, then plan again (or wire by hand, as for `no-jq`). Exit 2 with `no-jq` → ask whether
-      to install `jq` (Windows: `winget install jqlang.jq`), or wire the handlers by hand from `<download>/hooks/settings.fragment.json`
+      to install `jq` (Windows: `winget install jqlang.jq`, then a NEW terminal and `jq --version`, as in Phase 1's prerequisites line), or wire the handlers by hand from `<download>/hooks/settings.fragment.json`
       as a diff approved the same way.
    3. **Apply**, on A: the same command (`--mode warn` included) with `apply` and
       `--approved <the hash on the plan's last line>`. It applies only the plan that was shown (the hash covers the plan's text and the
@@ -1124,7 +1158,10 @@ the artifact set's own dependencies require:
    - The commit check's time limit is written into the settings file at install: after raising
      `COMMIT_CHECK_TIMEOUT_SECS`, run the plan with `--update` again (`hooks-check.sh` says so).
    - **If every call is suddenly blocked with a hook error**: in your own terminal run
-     `git checkout -- .claude/hooks` (or reinstall from the download), or start one session with
+     `git checkout -- .claude/hooks` (or reinstall from the download); on Windows, when the files
+     were checked out with CRLF line ends (`hooks-check.sh` says so), run
+     `git ls-files .claude | git -c core.autocrlf=false checkout-index -f --stdin` instead (it
+     overwrites uncommitted changes under `.claude/`). Or start one session with
      `claude --settings '{"disableAllHooks": true}'` to repair it; then run
      `bash .claude/hooks/hooks-check.sh`.
 9. **`retro`** — the weekly look back that Phase 4's calendar runs: what shipped, what broke, which
@@ -1219,8 +1256,8 @@ instructions to every session), and confirm each name is still listed
 **the steps themselves are in the message**, never only in the file. One table row per step: the number,
 **what the user gets, in plain words** ("a rules file merged with yours", "your agent team: keep
 backend-reviewer, add a test engineer"; a skill only with what it does, "the commit flow
-(`checkpoint`)"), and **what it writes** (files and folders, or "nothing"); a skipped step says
-why. No setting names, no time estimates. Under it, one line each: "no check or gate is switched on
+(`checkpoint`)"), and **what it writes** (files and folders, or "nothing"; Step 0's row names the
+two `.gitattributes` lines and links their diff in `plan.md`); a skipped step says why. No setting names, no time estimates. Under it, one line each: "no check or gate is switched on
 during the install; each becomes a follow-up you approve later", what Step 0's dependency install
 reaches, and that the install's commits run with git's hooks off. Then the rest of the layout per
 "Every message that waits for the user": **Where we are**;
@@ -1465,7 +1502,10 @@ The template's rule holds: no ticket is filed without the user's approval.
   items not filed go to the follow-ups file, so nothing is lost.
 - **No tracker, or one the agent cannot drive:** the titles are listed in the message, and the list
   is written to `<docs root>/humanmaxxing-follow-ups.md` (a section per item, and a line saying they
-  are proposals, not filed) and committed (`chore: onboarding follow-ups`): a Default taken ("say
+  are proposals, not filed). The file's format is fixed, because `/tutorial` reads
+  it: each item is one `## <title>` section, in the order to do them (the first is the next one),
+  no other `##` heading in the file, and a finished item is deleted from the file, never marked
+  done. Items not filed under the tracker case above go to this same file and format. It is committed (`chore: onboarding follow-ups`): a Default taken ("say
   which to leave out"). For another tracker, the line says to move them there by hand.
 
 **12. Merge.** One message, per "Every message that waits for the user". The decision, in plain
@@ -1536,14 +1576,23 @@ written, scheduled or installed for it. Drop the rows (and parts of rows) for sk
 `ship` skipped, "Per commit/PR" names `checkpoint`; checks still waiting: "none switched on yet, see
 the follow-ups"), and the weekly row's release clause when `RELEASE_REPO_URL` is empty. The message:
 **Where we are** (merged, a pull request open, or not merged, then the follow-ups' count and
-place), the table, and **Next** (the feedback offer when notes were kept, else "nothing: the
-onboarding is done"), then one closing line, every time: "**Optional: see your numbers.** A free
+place; when the branch is not merged yet, the folder to start the next session in: the
+onboarding folder, where the new skills and hooks are), the table, and **Next** (the feedback
+offer when notes were kept, else "the onboarding is done"), then the optional sign-up note, then
+the restart line. The optional sign-up note, every time: "**Optional: see your numbers.** A free
 hosted dashboard shows where your hours go against the agents' run time, cost per pull request, which reviewers
 find real issues, and a retro after every pull request. Sign up at https://humanmaxxing.ai/signup;
 its install prompt adds a telemetry plugin to this repository and stops so you can read the diff
 before you commit. It sends your agents' usage data to the hosted service; nothing is set up unless
 you do it." No decision of its own: the line is never asked as a question, never run, and never a
 follow-up.
+
+**The onboarding's final line**, every time, word for word, as the very last line of its last
+message (after the optional sign-up note; when the feedback offer follows, at the end of that
+exchange's last message instead, so it is still the last thing the user reads). The hooks and
+skills the install wrote load only in a new session, and `/tutorial` (step 7) walks through them:
+
+> **Now restart the session:** exit and start `claude` again (so the new hooks and skills load), then run `/tutorial`.
 
 | Cadence | What runs |
 |---|---|
@@ -1642,6 +1691,10 @@ parts below are named, not numbered, so they are never read as decisions.
 - send 5: not sent (the service refused it or could not be reached) → say so, give the path, and
   say they can ask for it again later.
 
+**When this exchange ends the onboarding** (offered after Phase 4's calendar), its last message,
+whatever the outcome (sent, declined, not now, not sent), ends with the onboarding's final line,
+word for word (see Phase 4), so it is still the last thing the user reads.
+
 ---
 
 ## Fail-safes (apply throughout, not just where mentioned above)
@@ -1656,7 +1709,8 @@ parts below are named, not numbered, so they are never read as decisions.
   `.claude/critical-paths.txt`, the protected list, `.claude/hooks/hooks.env`, the settings file step 8 wires the
   hooks into (`hooks-install.sh plan` is that diff), the agent files in `.claude/agents/` that step 2 approves, the
   follow-ups file `<docs root>/humanmaxxing-follow-ups.md`, the lines of an `AGENTS.md` or
-  `.gitignore` the user approved changing in Phase 1, and the one branch and sibling folder Step 0
+  `.gitignore` the user approved changing in Phase 1, the two `.gitattributes` lines Step 0
+  appends (slot map, "Line-end rules"), and the one branch and sibling folder Step 0
   creates. `checkpoint`'s folders (session summaries, plans, findings) are not created by the
   install: the skill creates them the first time it writes.
 - **A draft never goes to its target path before approval.** A merged `CLAUDE.md`, a details file,

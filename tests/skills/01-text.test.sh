@@ -21,7 +21,7 @@ check "checkpoint: the push is gated on PUSH (never pushes unconditionally)" gre
 check "checkpoint: PUSH=ask waits for the user's yes" grep -q 'wait for the user.s yes' "$CP"
 check "checkpoint: an empty slot's reason goes on its own line above, never beside the value" sh -c 'grep -q "comment on its own line, above the slot" "$1" && ! grep -q "comment beside it" "$1"' _ "$CP"
 check "checkpoint: allowed-tools ships git, read-only and board gh, date and mkdir only, no PR creation, no stack commands" sh -c 'sed -n 5p "$1" | grep -q "^allowed-tools: Bash(git \*), Bash(gh pr view \*), Bash(gh pr list \*), Bash(gh project field-list \*), Bash(gh project item-edit \*), Bash(date \*), Bash(mkdir \*), Read" && ! sed -n 5p "$1" | grep -qE "npm|npx|gh pr create"' _ "$CP"
-for s in checkpoint start review-code review-plan ship trim peer-review; do
+for s in checkpoint start review-code review-plan ship trim peer-review tutorial; do
   check "$s: allowed-tools has no blanket gh and no gh pr merge or gh api" sh -c 'sed -n 5p "$1" | grep -q "^allowed-tools: " && ! sed -n 5p "$1" | grep -qF -e "Bash(gh *)" -e "Bash(gh pr *)" -e "gh pr merge" -e "gh api"' _ "skills/$s/SKILL.md"
 done
 check "checkpoint: a command put in a slot is added to allowed-tools" grep -q 'Any command you put in a slot must also be added to `allowed-tools`' "$CP"
@@ -100,6 +100,7 @@ check "trim: its --contract matches ship's SKILL_CONTRACT" sh -c 'n=$(grep -m1 -
 check "trim: ship absence is probed with a file test at the resolved root" grep -qF 'test -f <root>/.claude/skills/ship/bin/ship-sentinel.sh' "$TR"
 check "trim: an unresolvable root is a failed check, never not-installed" grep -q 'Root not resolvable → handle as exit 3 below (never as "not installed")' "$TR"
 check "trim: exit 3 or any other exit is never fresh or a skip" sh -c 'grep -q "^   - \*\*Exit 3, or any other exit\*\*" "$1" && grep -q "Never treat it as fresh or as a skip" "$1"' _ "$TR"
+check "start never attests its own review: the manual-gate attestation is the user's, through ship" sh -c '! grep -qF "attest review --note" "$1" && grep -qF "start records nothing for that gate itself" "$1"' _ "$ST"
 check "trim never attests: it is a compact generator (the attestation is the user's, through ship)" sh -c '! grep -qF "attest review" "$1" && grep -qF "trim records nothing for ship'"'"'s gate itself" "$1"' _ "$TR"
 check "trim: allowed-tools grants the root lookup, the probe and the sentinel script" sh -c 'sed -n 5p "$1" | grep -qF "Bash(git rev-parse *)" && sed -n 5p "$1" | grep -qF "Bash(test -f *)" && sed -n 5p "$1" | grep -qF "Bash(bash */.claude/skills/ship/bin/ship-sentinel.sh *)"' _ "$TR"
 check "trim: the copy line uses @, never \$(cat" sh -c 'grep -qF "/compact @COMPACT_DIR/" "$1" && ! grep -qF "/compact \$(cat" "$1"' _ "$TR"

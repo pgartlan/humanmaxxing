@@ -22,6 +22,14 @@
 #
 # Output: one line per finding, then `HOOKS-RESULT hooks-check PASS verified hooks=<n>` (exit 0) or
 # `HOOKS-RESULT hooks-check FAIL <reason>` (exit 1). Exit 3 when a settings file cannot be read.
+# Also reported, as WARN or NOTE lines that never fail a warn-mode install on their own: files under .claude/hooks and
+# .claude/skills with CRLF line ends (Git for Windows' core.autocrlf), and no JSON parser (no jq, no python3 that runs),
+# each with its one-line fix. A CRLF hook script cannot run at all (bash reads the CR as part of each command, and the
+# hook exits 2, which blocks every call it matches), so it also fails its `bash -n` check below.
+# The next lines run even when this file itself was checked out with CRLF: each ends in " #", so the CR is comment.
+# grep -U: Git for Windows' grep otherwise strips each line's CR before matching.
+HK_CR="$(printf '\r')"; HK_SELF_DIR="$(dirname "${BASH_SOURCE[0]}")" #
+if grep -qU "$HK_CR" "${BASH_SOURCE[0]}" "$HK_SELF_DIR/hook-lib.sh" 2>/dev/null; then echo "WARN: crlf: the hooks pack's scripts in $HK_SELF_DIR have CRLF line ends (Git's core.autocrlf checked them out that way), so they cannot run: every hook exits 2 and blocks every call it matches. Fix, by the user in their own terminal at the repository's top (it overwrites uncommitted changes under .claude/): git ls-files .claude | git -c core.autocrlf=false checkout-index -f --stdin. Keep it fixed: add the lines '*.sh text eol=lf' and '.claude/** text eol=lf' to .gitattributes and commit them."; echo "HOOKS-RESULT hooks-check FAIL crlf-scripts"; exit 1; fi #
 
 set -u
 HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)" || exit 2
@@ -35,6 +43,7 @@ uncovered() { case "$1" in ''|'*') return 0 ;; esac; for t in $2; do printf '%s\
 FAILS=""
 fail() { echo "FAIL: $2"; FAILS="${FAILS:-$1}"; }
 note() { echo "NOTE: $1"; }
+warn() { echo "WARN: $1"; }   # a problem to fix that does not fail the check on its own
 ok() { echo "ok: $1"; }
 
 TOP="$(hk_toplevel "$HOOK_DIR")" || { echo "HOOKS-RESULT hooks-check FAIL not-in-a-repository"; exit 1; }
@@ -57,6 +66,18 @@ INSTALLED="${INSTALLED# }"
 [ -n "$INSTALLED" ] || { echo "HOOKS-RESULT hooks-check FAIL no-hooks-installed"; exit 1; }
 ok "installed: $INSTALLED"
 note "only the pack's own scripts are checked here, not hooks of your own"
+
+# 1b. Line ends and the JSON parser: the two things a first install on Windows gets wrong without any file changing.
+# -U: Git for Windows' grep otherwise strips each line's CR before matching and finds none.
+CRF="$(grep -rIlU "$HK_CR" "$HD" "$TOP/.claude/skills" 2>/dev/null | sed "s#^$TOP/##" | LC_ALL=C sort)"
+if [ -n "$CRF" ]; then
+  warn "crlf: $(printf '%s\n' "$CRF" | grep -c .) file(s) under .claude/hooks and .claude/skills have CRLF line ends (Git's core.autocrlf checked them out that way): $(printf '%s\n' "$CRF" | head -5 | paste -sd ' ' -)$([ "$(printf '%s\n' "$CRF" | grep -c .)" -le 5 ] || echo ' …'). A .env or list still reads; a .sh cannot run. Fix, by the user in their own terminal at the repository's top (it overwrites uncommitted changes under .claude/): $HK_REPAIR_CRLF. Keep it fixed: add '*.sh text eol=lf' and '.claude/** text eol=lf' to .gitattributes and commit them."
+else ok "line ends: no CRLF under .claude/hooks or .claude/skills"; fi
+case "$(hk_parser)" in
+  jq) ok "JSON parser: jq" ;;
+  python3) note "no jq: the hooks read their input with python3, which works; the installer and this check need jq. Fix: $HK_REPAIR_PARSER" ;;
+  *) warn "no JSON parser: jq is not on PATH and no python3 runs (on Windows, python3 is often the Microsoft Store stub). The guard then judges calls from their raw text: a call naming a protected file, .claude/ or a settings file is asked about, every other call is allowed with a warning; the commit check judges only commands that say git … commit. Fix: $HK_REPAIR_PARSER" ;;
+esac
 
 # 2. Configuration.
 ENV="$TOP/$HOOKS_ENV_REL"
@@ -177,7 +198,10 @@ case " $INSTALLED " in *" protected-file-guard "*)
   probe protected-file-guard "{\"tool_name\":\"Edit\",\"permission_mode\":\"default\",\"cwd\":\"$(J "$TOP")\",\"tool_input\":{\"file_path\":\"$(J "$TOP/$PFILE")\"}}"
   case "$P_RC:$P_OUT" in *'"permissionDecision":"ask"'*) ok "guard asks before an edit of $PFILE" ;; *) fail probe-guard "guard did not ask before an edit of $PFILE (rc=$P_RC): $P_OUT" ;; esac
   probe protected-file-guard "{\"tool_name\":\"Edit\",\"permission_mode\":\"default\",\"cwd\":\"$(J "$TOP")\",\"tool_input\":{\"file_path\":\"$(J "$TOP/hooks-check-probe.unlisted")\"}}"
-  if [ "$P_RC" = 0 ] && [ -z "$P_OUT" ]; then ok "guard allows an unlisted file"; else fail probe-guard "guard did not allow an unlisted file (rc=$P_RC): $P_OUT"; fi
+  if [ "$P_RC" = 0 ] && [ -z "$P_OUT" ]; then ok "guard allows an unlisted file"
+  elif [ "$(hk_parser)" = none ] && [ "$P_RC" = 0 ] && ! printf '%s' "$P_OUT" | grep -q permissionDecision && printf '%s' "$P_OUT" | grep -q 'no JSON parser'; then
+    note "guard allows an unlisted file, with its no-parser warning (see the WARN above)"
+  else fail probe-guard "guard did not allow an unlisted file (rc=$P_RC): $P_OUT"; fi
   if [ "$(hk_parser)" = none ]; then note "no jq or python3: the guard asks before any command naming a protected file, reads included"
   else
     probe protected-file-guard "{\"tool_name\":\"Bash\",\"permission_mode\":\"default\",\"cwd\":\"$(J "$TOP")\",\"tool_input\":{\"command\":\"cat $HOOKS_ENV_REL\"}}"

@@ -33,10 +33,10 @@ jobs:
           - os: macos-latest
             timeout: 10
           # Process starts are far slower under MSYS: `T_JOBS=4 bash tests/run.sh` took 31 minutes on a Windows 11
-          # workstation (the hooks guard's file alone about 18), against about 2 on Linux. 60 leaves room for a
-          # slower runner without hiding a hang for long.
+          # workstation (the hooks guard's file alone about 18), against about 2 on Linux. Hosted runs took 48-59
+          # minutes, so 90 leaves room for a slower runner without hiding a hang for long.
           - os: windows-latest
-            timeout: 60
+            timeout: 90
     steps:
       - name: Check out text with LF line ends (Windows)
         if: runner.os == 'Windows'

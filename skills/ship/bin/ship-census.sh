@@ -50,6 +50,9 @@ FAILED_CONCLUSIONS='failure|timed_out|action_required|cancelled|startup_failure'
 MODE_V=census; SHA=""; EXTEND=0; RUN_ID=""; WAIT=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --sha|--run) [ "$#" -ge 2 ] || ship_die 2 usage "$1 needs a value" ;;
+  esac
+  case "$1" in
     --sha) SHA="${2:-}"; shift 2 ;; --pre-push) MODE_V=prepush; shift ;; --wait) WAIT=1; shift ;; --round-gate) MODE_V=gate; shift ;; --extend) EXTEND=1; shift ;;
     --rerun) MODE_V=rerun; shift ;; --run) RUN_ID="${2:-}"; shift 2 ;;
     *) ship_die 2 usage "unknown argument $1" ;;

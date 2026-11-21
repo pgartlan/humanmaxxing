@@ -43,6 +43,9 @@ VERB="${1:-}"; [ -n "$VERB" ] && shift
 PR=""; SHA=""; MAXM=""; POLL=""; STOP=0; UNTIL_ADV=0
 while [ "$#" -gt 0 ]; do
   case "$1" in
+    --pr|--sha|--max-minutes|--poll) [ "$#" -ge 2 ] || ship_die 2 usage "$1 needs a value" ;;
+  esac
+  case "$1" in
     --pr) PR="${2:-}"; shift 2 ;; --sha) SHA="${2:-}"; shift 2 ;; --max-minutes) MAXM="${2:-}"; shift 2 ;; --poll) POLL="${2:-}"; shift 2 ;;
     --stop) STOP=1; shift ;; --until-advance) UNTIL_ADV=1; shift ;;
     *) ship_die 2 usage "unknown argument $1" ;;
@@ -169,7 +172,7 @@ EOF_REQ
               # workflow) must not be missed by a first-poll green
               if [ "$GREEN_PREV" = "$SEEN" ]; then
                 rm -f "${SHIP_STATE:?}/ship-watched-failed"
-                # The flip (ship-flip.sh) reads this: the green belongs to exactly this head SHA, never to a later push.
+                # The flip (ship-gate.sh flip) reads this: the green belongs to exactly this head SHA, never to a later push.
                 ship_write_atomic "$SHIP_STATE/ship-ci-green-sha" "$WATCH_SHA" || ship_die 3 state-unwritable "could not record ship-ci-green-sha"
                 verdict "CI_GREEN skipped=[${SKIPPED#,}]"; ship_step_mark ci-green >/dev/null 2>&1; ship_result ship-watch PASS verdict=CI_GREEN; exit 0
               fi

@@ -16,9 +16,13 @@
 #                     allowed instead, with one line per reason prefixed "warn-only:" on stderr and as the JSON
 #                     systemMessage (no permissionDecision). Still asked in warn mode: .claude/settings.json and
 #                     .claude/settings.local.json (a write there is silent self-escalation), and configuration errors.
-# Errors never allow silently: a malformed hooks.env, a missing or unreadable protected list, no JSON parser while
-# the call mentions a protected name, or a path that cannot be resolved while it mentions one → "ask", with the
-# error in the reason. Exit 2 only when the hook cannot even read its input.
+# Errors never allow silently, and never lock the session out: a malformed hooks.env, a missing or unreadable
+# protected list, or no JSON parser → only a call that touches, or may touch, a protected path is "ask" (deny where
+# nobody can be asked); every other call is allowed with a WARNING on stderr and in the systemMessage that names the
+# problem and its one-line repair (the CRLF checkout-index command, the jq install). With a broken configuration the
+# protected set is what the guard can still be sure of: the settings files, everything under .claude/, and the
+# globs it can still read (load, hk_load_fallback). A path that cannot be resolved while it mentions a protected
+# name → "ask". Exit 2 only when the hook cannot even read its input.
 #
 # Protected = the globs in the list named by PROTECTED_FILES_FILE in <repo>/.claude/hooks/hooks.env (default
 # .claude/protected-files.txt), plus built-ins that cannot be configured away: .claude/settings.json and
@@ -56,7 +60,9 @@
 #     diff/show/log/status/blame/add/ls-files/check-ignore (no -c,
 #     --ext-diff, --textconv, --output); and no ; & > < tee $( or backtick anywhere.
 #   any other tool added to the matcher: its whole tool_input is searched for a literal part → "ask".
-#   no jq and no python3: every file-tool call is "ask" (a path cannot be resolved), a command by literal parts only.
+#   no jq and no python3: judged from the raw text of tool_input (never the fields before it: transcript_path lives
+#     under ~/.claude/): a call naming a settings file, a protected glob's literal part or .claude/ is "ask"; every
+#     other call is allowed with the no-parser WARNING (a path is not resolved, so a symlink is not followed).
 #
 # What the shell guard can and cannot see. The file tools (Edit, Write, NotebookEdit) are the real guarantee: their
 # path is exact. The Bash check is best-effort pattern matching on the command text. It cannot see a path the shell
@@ -80,7 +86,7 @@ HOOK_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)" || exit 2
 IN="$(hk_stdin_file)" || { echo "protected-file-guard: cannot read the hook input" >&2; exit 2; }
 trap 'rm -f "$IN"' EXIT
 
-MODE=""; ASKS=""; WARNS=""; FOLD=0; CUR_WARN=0
+MODE=""; ASKS=""; WARNS=""; FOLD=0; CUR_WARN=0; DEGRADED=0
 
 # ask <reason> — collect; the answer is printed once, at the end. In warn mode (HOOKS_MODE=warn in the repository the
 # match was made in) the reason is collected as a warning instead: the call is allowed and the warning shown.
@@ -425,16 +431,31 @@ gitdir() {
   return 0
 }
 
-# load <top> — config for one repository into HK_*; sets FOLD. 0 governed · 1 not governed · 2 error (already asked).
+# warn_once <text> — a warning shown whatever the answer (stderr and systemMessage when allowed, appended to the
+# reason when asked or refused); the same text is added once.
+warn_once() { case "$NL$WARNS$NL" in *"$NL$1$NL"*) ;; *) WARNS="${WARNS:+$WARNS
+}$1" ;; esac; }
+
+# load <top> — config for one repository into HK_*; sets FOLD and DEGRADED. 0 governed · 1 not governed.
+# A broken configuration (malformed hooks.env, a missing or unreadable list, a spelling the guard cannot honour) does
+# not refuse every call: the guard falls back to what it can still be sure is protected (hk_load_fallback: the
+# settings files, everything under .claude/, every glob it can still read), in enforce mode (the mode cannot be read
+# either), and every call carries a warning with the error and the repair. A call that touches one of those is still
+# asked about (refused in bypassPermissions/dontAsk); everything else is allowed, so the session can go on while the
+# user repairs the configuration.
 load() {
   local top="$1" rc
+  DEGRADED=0
   hk_load_list "$top"; rc=$?
   case "$rc" in
     1) return 1 ;;
-    2) ask_always "the guard's configuration is broken, so it cannot tell which files are protected: $HK_ERR. The user fixes it by hand."; return 2 ;;
+    2) DEGRADED=1
+       warn_once "WARNING: the protected-file guard's configuration is broken: $HK_ERR. Until it is repaired, the guard protects only what it can still be sure of (the settings files, everything under .claude/, and the globs it could read from $HK_LIST_REL); every other call is allowed. Repair, by the user in their own terminal at the repository's top (it overwrites uncommitted changes under .claude/): when the files were checked out with CRLF line ends (Git for Windows' core.autocrlf), $HK_REPAIR_CRLF; otherwise fix $HOOKS_ENV_REL by hand (KEY=value lines and # comments on their own lines) and the list's spellings."
+       hk_load_fallback "$top" ;;
   esac
   FOLD=0; hk_case_folds "$top" && FOLD=1
-  CUR_WARN=0; [ "$(hk_mode "$top")" = warn ] && CUR_WARN=1
+  CUR_WARN=0
+  [ "$DEGRADED" = 0 ] && [ "$(hk_mode "$top")" = warn ] && CUR_WARN=1
   return 0
 }
 
@@ -495,6 +516,8 @@ check_path() {
     if g="$(hk_match "$rel" "$FOLD")"; then
       if [ "$g" = .claude/settings.json ] || [ "$g" = .claude/settings.local.json ]; then
         ask_always "$rel is a Claude Code settings file, always protected, also in warn mode (repository $top)."
+      elif [ "$DEGRADED" = 1 ]; then
+        ask "$rel matches \"$g\", which the guard still protects while its configuration is broken (repository $top)."
       elif [ "$g" = "$HOOKS_DIR_REL/**" ] || [ "$g" = "$HK_LIST_REL" ]; then
         ask "$rel is one of the guard's own files, always protected (repository $top)."
       else
@@ -547,6 +570,8 @@ EOF_W
     esac
     if [ "$kind" = Bash ] && [ -n "$th" ]; then
       ask "this command may change protected files (repository $top): $(printf '%s\n' "$th" | paste -sd ';' - | sed 's/;/; /g')."
+    elif [ "$DEGRADED" = 1 ]; then
+      ask "this $kind call names $g, which the guard still protects while its configuration is broken (repository $top)."
     elif [ "$kind" = Bash ]; then
       ask "this command names $g (protected in $HK_LIST_REL, repository $top) and is not a plain read."
     else
@@ -564,15 +589,21 @@ if [ "$RC" -eq 3 ]; then
   # No JSON parser: search the raw input for any literal part of the session repository's list.
   MODE="$(hk_raw_mode "$IN")"
   TOP="$(hk_toplevel "${CLAUDE_PROJECT_DIR:-$PWD}")" || TOP="$(hk_toplevel "$PWD")" || exit 0
-  load "$TOP"; [ $? -eq 1 ] && exit 0
-  if grep -Eiq 'settings(\.local)?\.json' "$IN"; then
+  load "$TOP" || exit 0
+  # Judged from the tool_input part of the raw text only: the fields before it (transcript_path lives under
+  # ~/.claude/projects) would otherwise make every call name .claude/.
+  RAWTI="$(hk_raw_tool_input "$IN")"
+  if printf '%s\n' "$RAWTI" | grep -Eiq 'settings(\.local)?\.json'; then
     # A settings file is asked about in either mode (warn included); without a parser, any mention of one.
-    ask_always "this call names a Claude Code settings file and the guard has no JSON parser to tell a read from a write (install jq or python3 for a precise answer)."
-  elif grep -Eq '"(file_path|notebook_path)"' "$IN"; then
-    ask "a file edit, and without jq or python3 the guard cannot read its path or follow a symlink (install jq or python3 for a precise answer)."
-  elif g="$(mentions "$(strip_cmd < "$IN")")"; then
-    ask "this call names $g and the guard has no JSON parser to tell a read from a write (install jq or python3 for a precise answer)."
+    ask_always "this call names a Claude Code settings file and the guard has no JSON parser to tell a read from a write."
+  elif g="$(mentions "$(printf '%s\n' "$RAWTI" | strip_cmd)")"; then
+    ask "this call names $g and the guard has no JSON parser to tell a read from a write."
+  elif printf '%s\n' "$RAWTI" | grep -Eiq '(^|[^A-Za-z0-9_.-])\.claude([/"[:space:]]|$)'; then
+    ask "this call names .claude/, which holds the guard's own files, and the guard has no JSON parser to read the exact path."
   fi
+  # Everything else is allowed, never silently: without a parser a path cannot be resolved (a symlink is not
+  # followed) and a read cannot be told from a write.
+  warn_once "WARNING: the protected-file guard has no JSON parser (no jq, and no python3 that runs), so it judges each call from its raw text: a call naming a protected file, .claude/ or a settings file is asked about (refused where nobody can be asked), and every other call is allowed unchecked (a symlink is not followed). Fix: $HK_REPAIR_PARSER."
   answer
 fi
 if [ "$RC" -ne 0 ]; then

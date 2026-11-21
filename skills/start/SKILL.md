@@ -472,7 +472,7 @@ test -f <root>/.claude/skills/ship/bin/ship-sentinel.sh && bash <root>/.claude/s
 ```
 
 - **Exit 0** → satisfied. Emit the completion handoff below.
-- **Exit 1** (no valid review for this tree) → invoke the review-code skill now, with no announcement and no "should I?": invoking it IS the next step. Fix what it finds, re-run the check, then emit the handoff. A printed line starting `REVIEW: MANUAL-` means ship's review gate is in manual mode: after the review, record the attestation while the context still exists (`ship-sentinel.sh --contract=2 attest review --note "<what was reviewed, how, against which commit>"`), and never write one for a review that did not happen.
+- **Exit 1** (no valid review for this tree) → invoke the review-code skill now, with no announcement and no "should I?": invoking it IS the next step. Fix what it finds, re-run the check, then emit the handoff. A printed line starting `REVIEW: MANUAL-` means ship's review gate is in manual mode: start records nothing for that gate itself. The attestation is the user's, made through ship with their own words (`attest review --user`); the agent never attests its own review.
 - **Exit 3 or any other** (the reader failed, ship is misconfigured, or exit 9: this `--contract` no longer matches the installed ship) → report the printed line; never treat it as a pass.
 - **Ship not installed** (`test -f` fails) → nothing can check a sentinel: the gate is "the review-code skill ran to its last step on the current tree in this session, and no source file changed after it". Review-code not installed either → the handoff opens with `Code review: NOT RUN (no review skill installed)`, never with a ready-to-ship line.
 
