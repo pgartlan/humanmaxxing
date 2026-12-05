@@ -45,6 +45,7 @@ for `ship` and for installing the hooks (the hooks themselves use `jq`, else `py
 **On Windows**, Claude Code runs commands in Git for Windows' bash, which brings everything except `jq` and `gh`:
 `winget install jqlang.jq` and `winget install GitHub.cli`. `python3` is optional; the Microsoft Store alias that
 answers to `python3` without installing anything is detected and treated as no python.
+Installing `skills/ship` also turns off Claude Code's built-in `/ship` (`"skillOverrides": { "ship-local": "off" }`), which otherwise stops the installed one from loading.
 
 ## What's here
 

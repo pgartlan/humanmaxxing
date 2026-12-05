@@ -6,6 +6,31 @@ behind, then merge each one (keep your filled values, `.env` files and generated
 product's changes) and record it again with `tools/hm-lock.sh record`. `getting-started.claude.md`
 ("An installed skill is a copy") has the full procedure.
 
+## Unreleased
+
+**Claude Code users: your installed `/ship` may not be running.** Current Claude Code has a built-in skill named
+`ship` (registered as `ship-local`). While it is on, a project skill named `ship` is not loaded: startup prints
+`Not loaded: your /ship`, and a typed `/ship` runs the built-in instead of the installed pipeline. The onboarding
+never runs `ship` during the install, so it did not notice. Onboarding step 6 now adds the override below when it
+installs `ship`.
+
+To merge: add `"skillOverrides": { "ship-local": "off" }` to `.claude/settings.json` (or
+`.claude/settings.local.json`, whichever your hooks wiring uses), merged into the existing object, then restart
+Claude Code. Key it on `ship-local`, never `ship`: `"ship": "off"` also switches off the installed skill. The
+built-in `/steward` stays on. With the hooks on, the protected-file guard asks before this edit; that is expected.
+
+How Claude Code versions behave with a project skill named `ship`:
+
+- The first builds with the built-in: a typed `/ship` still ran the project skill, but the skill list the model
+  sees showed only the built-in, so agents and skill hand-offs could run the wrong one. The override fixes the list.
+- 2.1.331 to 2.1.332: the project skill is not loaded whatever `skillOverrides` says. Only
+  `CLAUDE_CODE_DISABLE_SHIP=1` works, and it also turns off `/steward`.
+- 2.1.337: the override alone works, and the startup notice recommends it.
+
+Still `Not loaded` with the override set: update Claude Code. Stopgap: `"env": { "CLAUDE_CODE_DISABLE_SHIP": "1" }`
+in a settings file (2.1.331 or later; also turns off `/steward`). Last resort: rename the skill (this breaks every
+doc and cross-skill reference to `ship`).
+
 ## 0.1.1
 
 **Windows users: update now.** On Windows, 0.1.0's `tools/hm-feedback.sh` privacy check did not run (Git for

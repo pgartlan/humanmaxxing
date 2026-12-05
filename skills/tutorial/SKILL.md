@@ -85,6 +85,9 @@ without describing them.
 - Review gate. `REVIEW-GATE sentinel`: "`/ship` merges only after a `/review-code` run recorded for this exact
   change." `manual`: "`/ship` asks you to confirm the change was reviewed." Any other value: name it as written.
   `missing` or `unset`: "`ship` is not configured here (no `.claude/skills/ship/ship.env`)", and go on.
+  When `ship` is configured, add one line: "If Claude Code prints `Not loaded: your /ship` at startup, the
+  `skillOverrides` entry `ship-local: off` is missing or Claude Code is too old (see the onboarding's `CHANGELOG.md`
+  entry)."
 
 **3. Your follow-ups.** The onboarding's proposed follow-ups (checks to switch on, gates, guards).
 - `FOLLOWUPS file=<path> open=<n>` with n above 0: "N open in `<path>`", then the open titles as a short numbered
