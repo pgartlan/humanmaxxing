@@ -995,9 +995,25 @@ the artifact set's own dependencies require:
    the agent never attests its own review or tests". Its check slots
    stay empty and its critical-paths file holds the confirmed paths as comment lines (see "The first
    install never blocks itself"). For a copy of a GitHub repository, `ship.env` carries
-   `GH_REPO=<owner/repo>` (slot map). **Skipped** when the scoping rule "No GitHub / no PRs"
-   applies (the remote is staying where it is, or "not sure yet"): the ledger row says `skipped`
-   with that reason, and nothing of `ship` is copied.
+   `GH_REPO=<owner/repo>` (slot map). **Claude Code's built-in `/ship`:** current Claude Code
+   has its own built-in skill named `ship` (registered as `ship-local`, alias `ship`), and while
+   it is on, the installed `ship` is not loaded (startup prints `Not loaded: your /ship`), so
+   `/ship` would run the built-in. Step 6 therefore also adds `"skillOverrides": { "ship-local":
+   "off" }` to the settings file (j) named (`.claude/settings.json` by default,
+   `.claude/settings.local.json` under B), shown as a diff before it is written, like step 8's
+   `env.CLAUDE_CODE_SUBAGENT_MODEL`. Only that key is added: nothing else in the file changes, an
+   existing `skillOverrides` object is kept and gets the one entry, and a `ship-local` value
+   already set is left as it is and named in the step's message. The key is `ship-local`, never
+   `ship`: the override matches a skill's names, and an entry keyed on `ship` would switch off
+   the installed skill too. It leaves the built-in `/steward` on; the environment variable
+   `CLAUDE_CODE_DISABLE_SHIP=1` turns off both, so it is never the default. The protected-file
+   guard always protects the settings files, but it is installed at step 8, so a fresh install is
+   not blocked; on an update of an install with the hooks on, the guard asks before this edit,
+   which is expected. Verify: restart Claude Code; startup prints no `Not loaded: your /ship`
+   line, and `/ship` in the slash menu shows the installed skill's description. Still `Not
+   loaded` with the override set: Claude Code is too old (see `CHANGELOG.md`). **Skipped** when
+   the scoping rule "No GitHub / no PRs" applies (the remote is staying where it is, or "not sure yet"): the ledger row says `skipped`
+   with that reason, nothing of `ship` is copied, and no `skillOverrides` entry is added.
 7. **`review-code`** — installs the code-review companion, whose sentinels `ship`'s review gate
    reads from the first pull request after the merge (`REVIEW_GATE=sentinel`, set at step 6).
    The install itself is never reviewed through it (step 10 is its review). With `ship` skipped

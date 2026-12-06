@@ -381,6 +381,7 @@ check "plan approval defaults to not yet" grep -q 'Default if you skip it: D) no
 check "plugins: one multi-select question" grep -q '`multiSelect`' "$G"
 check "plugins: the list is filtered to this project" grep -q 'claude plugin list --json' "$G"
 check "editor: never opened in a session with no display" grep -q 'Never open one in a session with no display' "$G"
+check "step 6: turns off Claude Code's built-in /ship via skillOverrides ship-local, never \"ship\": \"off\"" sh -c 'S6="$(tr "\n" " " < "$1" | tr -s " " | sed -n "s/.*\(6\. \*\*\`ship\`\*\*.*\)7\. \*\*\`review-code\`\*\*.*/\1/p")"; [ -n "$S6" ] && printf "%s" "$S6" | grep -qF "skillOverrides" && printf "%s" "$S6" | grep -qF "\"ship-local\": \"off\"" && ! grep -qF "\"ship\": \"off\"" "$1"' _ "$G"
 check "step 6 is skipped when there is no GitHub" grep -q '→ step 6 is `skipped` with that reason' "$G"
 check "Phase 4: the calendar is shown only" grep -q 'The calendar is \*\*shown only\*\*' "$G"
 check "the previous step's done line folds into the next message" grep -q 'it becomes the first half of the next message' "$G"
